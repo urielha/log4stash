@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Net;
+using System.Net.Sockets;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Xml;
@@ -528,6 +530,258 @@ namespace log4stash.IntegrationTests
                     appender.BulkIdleTimeout = oldTimeout;
                 });
             }
+        }
+
+        [Test]
+        public void Can_upload_and_apply_composable_index_template()
+        {
+            var templateName = "log4stash_test_composable_" + Guid.NewGuid().ToString("N");
+            try
+            {
+                QueryConfiguration(appender =>
+                {
+                    appender.Template = new TemplateInfo
+                    {
+                        Name = templateName,
+                        FileName = "template.composable.json",
+                        UseIndexTemplate = true
+                    };
+                    appender.Template.ActivateOptions();
+                });
+
+                Assert.IsTrue(Client.IndexTemplateExists(templateName));
+
+                ThreadContext.Properties["CustomKeywordField"] = "exact_keyword_value";
+                _log.Info("composable template test");
+
+                Client.RefreshIndex(TestIndex);
+
+                var mapping = Client.GetIndexMapping(TestIndex);
+                Assert.IsNotNull(mapping);
+                var fieldType = mapping[TestIndex]?["mappings"]?["properties"]?["CustomKeywordField"]?["type"]?.Value<string>();
+                Assert.AreEqual("keyword", fieldType);
+            }
+            finally
+            {
+                QueryConfiguration(appender => { appender.Template = null; });
+                Client.DeleteIndexTemplate(templateName);
+            }
+        }
+
+        [Test]
+        public void Bulk_flushes_at_bulk_size_and_on_idle_timeout()
+        {
+            QueryConfiguration(appender =>
+            {
+                appender.BulkSize = 3;
+                appender.BulkIdleTimeout = 500;
+            });
+
+            _log.Info("bulk event 1");
+            _log.Info("bulk event 2");
+            _log.Info("bulk event 3");
+
+            Client.RefreshIndex(TestIndex);
+            Assert.AreEqual(3, Client.Search(TestIndex).Total);
+
+            _log.Info("bulk event 4");
+            _log.Info("bulk event 5");
+
+            SearchResult searchResults = null;
+            int tries = 50;
+            while (--tries >= 0)
+            {
+                Client.RefreshIndex(TestIndex);
+                searchResults = Client.Search(TestIndex);
+                if (searchResults.Total >= 5)
+                {
+                    break;
+                }
+
+                Thread.Sleep(100);
+            }
+
+            Assert.AreEqual(5, searchResults.Total);
+        }
+
+        [Test]
+        public void Log_exception_object_serializes_exception_and_inner_exception()
+        {
+            Exception captured = null;
+            try
+            {
+                var inner = new ArgumentException("inner arg error");
+                var outer = new InvalidOperationException("outer op error", inner);
+                outer.Data["CustomKey"] = "CustomVal";
+                throw outer;
+            }
+            catch (Exception ex)
+            {
+                captured = ex;
+            }
+
+            _log.Error("with exception", captured);
+
+            Client.RefreshIndex(TestIndex);
+
+            var searchResults = Client.Search(TestIndex, size: 1);
+            Assert.AreEqual(1, searchResults.Total);
+            var doc = searchResults.Documents.First();
+
+            Assert.IsNotNull(doc["Exception"]);
+            StringAssert.Contains("outer op error", doc["Exception"].ToString());
+
+            var exObj = doc["ExceptionObject"];
+            Assert.IsNotNull(exObj);
+            Assert.AreEqual(typeof(InvalidOperationException).FullName, exObj["Type"]?.Value<string>());
+            Assert.AreEqual("outer op error", exObj["Message"]?.Value<string>());
+            Assert.AreEqual("inner arg error", exObj["InnerException"]?["Message"]?.Value<string>());
+            Assert.AreEqual("CustomVal", exObj["Data"]?["CustomKey"]?.Value<string>());
+        }
+
+        [Test]
+        public void SerializeObjects_controls_MessageObject_indexing()
+        {
+            QueryConfiguration(appender => { appender.SerializeObjects = true; });
+            _log.Info(new TestLogPayload { OrderId = 42, Customer = "Alice" });
+
+            Client.RefreshIndex(TestIndex);
+            var enabledResults = Client.Search(TestIndex, size: 1);
+            Assert.AreEqual(1, enabledResults.Total);
+            var enabledDoc = enabledResults.Documents.First();
+            Assert.IsNotNull(enabledDoc["MessageObject"]);
+            Assert.AreEqual(42, enabledDoc["MessageObject"]["OrderId"]?.Value<int>());
+            Assert.AreEqual("Alice", enabledDoc["MessageObject"]["Customer"]?.Value<string>());
+
+            Client.DeleteIndex(TestIndex);
+
+            QueryConfiguration(appender => { appender.SerializeObjects = false; });
+            _log.Info(new TestLogPayload { OrderId = 99, Customer = "Bob" });
+
+            Client.RefreshIndex(TestIndex);
+            var disabledResults = Client.Search(TestIndex, size: 1);
+            Assert.AreEqual(1, disabledResults.Total);
+            var disabledDoc = disabledResults.Documents.First();
+            Assert.IsNull(disabledDoc["MessageObject"]);
+        }
+
+        [Test]
+        public void Can_log_with_multi_server_configuration()
+        {
+            List<IServerData> originalServers = null;
+            QueryConfiguration(appender =>
+            {
+                originalServers = appender.Servers.ToList();
+                var primary = originalServers.First();
+                var secondaryAddress = ResolveAlternateAddress(primary.Address);
+
+                appender.Servers.Clear();
+                appender.Servers.Add(new ServerData
+                {
+                    Address = primary.Address,
+                    Port = primary.Port,
+                    Path = primary.Path
+                });
+                appender.Servers.Add(new ServerData
+                {
+                    Address = secondaryAddress,
+                    Port = primary.Port,
+                    Path = primary.Path
+                });
+            });
+
+            try
+            {
+                for (int i = 0; i < 4; i++)
+                {
+                    _log.Info("multi server event " + i);
+                }
+
+                Client.RefreshIndex(TestIndex);
+                var searchResults = Client.Search(TestIndex);
+                Assert.AreEqual(4, searchResults.Total);
+            }
+            finally
+            {
+                if (originalServers != null)
+                {
+                    QueryConfiguration(appender =>
+                    {
+                        appender.Servers.Clear();
+                        foreach (var server in originalServers)
+                        {
+                            appender.Servers.Add(server);
+                        }
+                    });
+                }
+            }
+        }
+
+        [Test]
+        public void Unreachable_server_does_not_throw_to_caller()
+        {
+            List<IServerData> originalServers = null;
+            int originalTimeout = 10000;
+            QueryConfiguration(appender =>
+            {
+                originalServers = appender.Servers.ToList();
+                originalTimeout = appender.ElasticSearchTimeout;
+                appender.ElasticSearchTimeout = 500;
+                appender.Servers.Clear();
+                appender.Servers.Add(new ServerData
+                {
+                    Address = "127.0.0.1",
+                    Port = 1
+                });
+            });
+
+            try
+            {
+                Assert.DoesNotThrow(() => _log.Info("unreachable server event"));
+            }
+            finally
+            {
+                if (originalServers != null)
+                {
+                    QueryConfiguration(appender =>
+                    {
+                        appender.ElasticSearchTimeout = originalTimeout;
+                        appender.Servers.Clear();
+                        foreach (var server in originalServers)
+                        {
+                            appender.Servers.Add(server);
+                        }
+                    });
+                }
+            }
+        }
+
+        private static string ResolveAlternateAddress(string address)
+        {
+            if (string.Equals(address, "127.0.0.1", StringComparison.OrdinalIgnoreCase))
+            {
+                return "localhost";
+            }
+
+            if (string.Equals(address, "localhost", StringComparison.OrdinalIgnoreCase))
+            {
+                return "127.0.0.1";
+            }
+
+            var ipv4 = Dns.GetHostAddresses(address)
+                .FirstOrDefault(a => a.AddressFamily == AddressFamily.InterNetwork);
+            if (ipv4 != null && !string.Equals(ipv4.ToString(), address, StringComparison.OrdinalIgnoreCase))
+            {
+                return ipv4.ToString();
+            }
+
+            return address.ToUpperInvariant();
+        }
+
+        private class TestLogPayload
+        {
+            public int OrderId { get; set; }
+            public string Customer { get; set; }
         }
 
         [Test]

@@ -1,0 +1,22 @@
+{
+  "index_patterns": ["log_test_*"],
+  "template": {
+    "settings": {
+      "number_of_shards": 1,
+      "number_of_replicas": 0
+    },
+    "mappings": {
+      "properties": {
+        "Message": {
+          "type": "text"
+        },
+        "CustomKeywordField": {
+          "type": "keyword"
+        },
+        "@timestamp": {
+          "type": "date"
+        }
+      }
+    }
+  }
+}
