@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using FluentAssertions;
 using log4net.Core;
 using log4stash.Bulk;
 using log4stash.ElasticClient;
@@ -354,6 +355,152 @@ namespace log4stash.UnitTests
             //Assert
             _elasticClient.DidNotReceiveWithAnyArgs().IndexBulk(null);
             _elasticClient.DidNotReceiveWithAnyArgs().IndexBulkAsync(null);
+        }
+
+        [Test]
+        public void ACTIVATE_OPTIONS_ADDS_OPTIONAL_SERVER_WHEN_SERVER_AND_PORT_ARE_SET()
+        {
+            var appender = new ElasticSearchAppender(_elasticClientFactory, "index", "type", _timer,
+                _tolerateCallsFactory,
+                _bulk, _logEventConverterFactory, _elasticFilters, _fileAccessor, _eventWriter)
+            {
+                Server = "elastic.local",
+                Port = 9200,
+                Path = "/es"
+            };
+
+            appender.ActivateOptions();
+
+            appender.Servers.Count.Should().Be(1);
+            appender.Servers[0].Address.Should().Be("elastic.local");
+            appender.Servers[0].Port.Should().Be(9200);
+            appender.Servers[0].Path.Should().Be("/es");
+        }
+
+        [Test]
+        public void ACTIVATE_OPTIONS_DOES_NOT_ADD_OPTIONAL_SERVER_WHEN_SERVER_OR_PORT_MISSING()
+        {
+            var appenderWithoutPort = new ElasticSearchAppender(_elasticClientFactory, "index", "type", _timer,
+                _tolerateCallsFactory,
+                _bulk, _logEventConverterFactory, _elasticFilters, _fileAccessor, _eventWriter)
+            {
+                Server = "elastic.local",
+                Port = 0
+            };
+
+            appenderWithoutPort.ActivateOptions();
+            appenderWithoutPort.Servers.Count.Should().Be(0);
+
+            var appenderWithoutServer = new ElasticSearchAppender(_elasticClientFactory, "index", "type", _timer,
+                _tolerateCallsFactory,
+                _bulk, _logEventConverterFactory, _elasticFilters, _fileAccessor, _eventWriter)
+            {
+                Server = "",
+                Port = 9200
+            };
+
+            appenderWithoutServer.ActivateOptions();
+            appenderWithoutServer.Servers.Count.Should().Be(0);
+        }
+
+        [Test]
+        public void ON_CLOSE_FLUSHES_BUFFERED_EVENTS_AND_DISPOSES_TIMER_AND_CLIENT()
+        {
+            var appender = new ElasticSearchAppender(_elasticClientFactory, "index", "type", _timer,
+                _tolerateCallsFactory,
+                _bulk, _logEventConverterFactory, _elasticFilters, _fileAccessor, _eventWriter)
+            {
+                IndexAsync = false
+            };
+            var bulk = new List<InnerBulkOperation> { new InnerBulkOperation() };
+            _bulk.ResetBulk().Returns(bulk);
+            appender.ActivateOptions();
+
+            appender.Close();
+
+            _bulk.Received().ResetBulk();
+            _elasticClient.Received().IndexBulk(bulk);
+            _timer.Received().Dispose();
+            _elasticClient.Received().Dispose();
+        }
+
+        [Test]
+        public void TEMPLATE_WITH_USE_INDEX_TEMPLATE_TRUE_CALLS_THREE_ARG_PUT_TEMPLATE_RAW()
+        {
+            var template = new TemplateInfo(_fileAccessor, _eventWriter)
+            {
+                FileName = "index-template.json",
+                Name = "my-index-template",
+                UseIndexTemplate = true
+            };
+            const string rawBody = "{\"index_patterns\":[\"logs-*\"]}";
+            _fileAccessor.Exists(template.FileName).Returns(true);
+            _fileAccessor.ReadAllText(template.FileName).Returns(rawBody);
+            template.ActivateOptions();
+
+            var appender = new ElasticSearchAppender(_elasticClientFactory, "index", "type", _timer,
+                _tolerateCallsFactory,
+                _bulk, _logEventConverterFactory, _elasticFilters, _fileAccessor, _eventWriter)
+            {
+                Template = template
+            };
+
+            appender.ActivateOptions();
+
+            _elasticClient.Received(1).PutTemplateRaw(template.Name, rawBody, true);
+            _elasticClient.DidNotReceiveWithAnyArgs().PutTemplateRaw(null, null);
+        }
+
+        [Test]
+        public void TEMPLATE_WITH_USE_INDEX_TEMPLATE_FALSE_CALLS_TWO_ARG_PUT_TEMPLATE_RAW()
+        {
+            var template = new TemplateInfo(_fileAccessor, _eventWriter)
+            {
+                FileName = "legacy-template.json",
+                Name = "my-legacy-template",
+                UseIndexTemplate = false
+            };
+            const string rawBody = "{\"template\":\"logs-*\"}";
+            _fileAccessor.Exists(template.FileName).Returns(true);
+            _fileAccessor.ReadAllText(template.FileName).Returns(rawBody);
+            template.ActivateOptions();
+
+            var appender = new ElasticSearchAppender(_elasticClientFactory, "index", "type", _timer,
+                _tolerateCallsFactory,
+                _bulk, _logEventConverterFactory, _elasticFilters, _fileAccessor, _eventWriter)
+            {
+                Template = template
+            };
+
+            appender.ActivateOptions();
+
+            _elasticClient.Received(1).PutTemplateRaw(template.Name, rawBody);
+            _elasticClient.DidNotReceiveWithAnyArgs().PutTemplateRaw(null, null, false);
+        }
+
+        [Test]
+        public void INVALID_TEMPLATE_WITH_USE_INDEX_TEMPLATE_TRUE_IS_SKIPPED()
+        {
+            var template = new TemplateInfo(_fileAccessor, _eventWriter)
+            {
+                FileName = "missing.json",
+                Name = "my-template",
+                UseIndexTemplate = true
+            };
+            _fileAccessor.Exists(template.FileName).Returns(false);
+            template.ActivateOptions();
+
+            var appender = new ElasticSearchAppender(_elasticClientFactory, "index", "type", _timer,
+                _tolerateCallsFactory,
+                _bulk, _logEventConverterFactory, _elasticFilters, _fileAccessor, _eventWriter)
+            {
+                Template = template
+            };
+
+            appender.ActivateOptions();
+
+            _elasticClient.DidNotReceiveWithAnyArgs().PutTemplateRaw(null, null);
+            _elasticClient.DidNotReceiveWithAnyArgs().PutTemplateRaw(null, null, false);
         }
     }
 }
