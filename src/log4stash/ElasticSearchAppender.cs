@@ -126,13 +126,14 @@ namespace log4stash
 
             if (Template != null && Template.IsValid)
             {
-                if (IndexAsync)
+                var rawBody = _fileAccessor.ReadAllText(Template.FileName);
+                if (Template.UseIndexTemplate)
                 {
-                    _client.PutTemplateRaw(Template.Name, _fileAccessor.ReadAllText(Template.FileName));
+                    _client.PutTemplateRaw(Template.Name, rawBody, true);
                 }
                 else
                 {
-                    _client.PutTemplateRaw(Template.Name, _fileAccessor.ReadAllText(Template.FileName));
+                    _client.PutTemplateRaw(Template.Name, rawBody);
                 }
             }
 

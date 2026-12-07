@@ -34,7 +34,15 @@ namespace log4stash
         }
 
         public abstract void PutTemplateRaw(string templateName, string rawBody);
+        public virtual void PutTemplateRaw(string templateName, string rawBody, bool useIndexTemplate)
+        {
+            PutTemplateRaw(templateName, rawBody);
+        }
         public abstract Task PutTemplateRawAsync(string templateName, string rawBody);
+        public virtual Task PutTemplateRawAsync(string templateName, string rawBody, bool useIndexTemplate)
+        {
+            return PutTemplateRawAsync(templateName, rawBody);
+        }
         public abstract void IndexBulk(IEnumerable<InnerBulkOperation> bulk);
         public abstract Task IndexBulkAsync(IEnumerable<InnerBulkOperation> bulk);
         public abstract void Dispose();

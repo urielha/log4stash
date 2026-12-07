@@ -40,7 +40,7 @@ namespace log4stash.ElasticClient
             }
 
             // Handle request errors
-            if (!response.StatusCode.HasFlag(HttpStatusCode.OK))
+            if ((int)response.StatusCode < 200 || (int)response.StatusCode >= 300)
             {
                 var err = new StringBuilder();
                 err.AppendFormat("Got non ok status code: {0}.", response.StatusCode);

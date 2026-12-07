@@ -13,7 +13,9 @@ namespace log4stash
         bool AllowSelfSignedServerCert { get; }
         IAuthenticator AuthenticationMethod { get; set; }
         void PutTemplateRaw(string templateName, string rawBody);
+        void PutTemplateRaw(string templateName, string rawBody, bool useIndexTemplate);
         Task PutTemplateRawAsync(string templateName, string rawBody);
+        Task PutTemplateRawAsync(string templateName, string rawBody, bool useIndexTemplate);
         void IndexBulk(IEnumerable<InnerBulkOperation> bulk);
         Task IndexBulkAsync(IEnumerable<InnerBulkOperation> bulk);
     }

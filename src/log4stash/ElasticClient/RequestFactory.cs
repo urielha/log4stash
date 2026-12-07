@@ -20,7 +20,12 @@ namespace log4stash.ElasticClient
 
         public IRestRequest CreatePutTemplateRequest(string templateName, string rawBody)
         {
-            var url = string.Concat("_template/", templateName);
+            return CreatePutTemplateRequest(templateName, rawBody, false);
+        }
+
+        public IRestRequest CreatePutTemplateRequest(string templateName, string rawBody, bool useIndexTemplate)
+        {
+            var url = string.Concat(useIndexTemplate ? "_index_template/" : "_template/", templateName);
             var restRequest = new RestRequest(url, Method.PUT) { RequestFormat = DataFormat.Json };
             restRequest.AddParameter("application/json", rawBody, ParameterType.RequestBody);
             return restRequest;

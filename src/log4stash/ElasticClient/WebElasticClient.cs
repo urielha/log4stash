@@ -67,9 +67,21 @@ namespace log4stash
             SafeSendRequest(request);
         }
 
+        public override void PutTemplateRaw(string templateName, string rawBody, bool useIndexTemplate)
+        {
+            var request = _requestFactory.CreatePutTemplateRequest(templateName, rawBody, useIndexTemplate);
+            SafeSendRequest(request);
+        }
+
         public override async Task PutTemplateRawAsync(string templateName, string rawBody)
         {
             var request = _requestFactory.CreatePutTemplateRequest(templateName, rawBody);
+            await SafeSendRequestAsync(request);
+        }
+
+        public override async Task PutTemplateRawAsync(string templateName, string rawBody, bool useIndexTemplate)
+        {
+            var request = _requestFactory.CreatePutTemplateRequest(templateName, rawBody, useIndexTemplate);
             await SafeSendRequestAsync(request);
         }
 
