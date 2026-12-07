@@ -1,0 +1,217 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+COMPOSE_FILE="${REPO_ROOT}/docker-compose.test.yml"
+
+ES_PASSWORD="${ES_PASSWORD:-TestPassword123!}"
+DEFAULT_ES_VERSION="8.19.26"
+ALL_ES_VERSIONS=("8.19.26" "9.5.7")
+
+ACTIVE_PROJECT=""
+ACTIVE_ES_VERSION="${DEFAULT_ES_VERSION}"
+COVERAGE_DIR=""
+
+usage() {
+  cat <<EOF
+Usage: $(basename "$0") <mode> [options]
+
+Modes:
+  unit [--coverage]                        Run unit tests in Docker (no Elasticsearch).
+  integration [es_version] [--coverage]    Run integration tests against ES plain + secure
+                                           (default es_version: ${DEFAULT_ES_VERSION}).
+  all [--coverage]                         Run unit tests, then integration tests against
+                                           ES ${ALL_ES_VERSIONS[0]} and ES ${ALL_ES_VERSIONS[1]}.
+                                           With --coverage, merges Coverlet coverage across runs.
+EOF
+}
+
+cleanup_project() {
+  local project="$1"
+  local es_version="$2"
+  if [[ -n "${project}" ]]; then
+    ES_VERSION="${es_version}" ES_PASSWORD="${ES_PASSWORD}" \
+      docker compose -f "${COMPOSE_FILE}" -p "${project}" down -v --remove-orphans >/dev/null 2>&1 || true
+  fi
+}
+
+cleanup() {
+  if [[ -n "${ACTIVE_PROJECT}" ]]; then
+    cleanup_project "${ACTIVE_PROJECT}" "${ACTIVE_ES_VERSION}"
+    ACTIVE_PROJECT=""
+  fi
+  if [[ -n "${COVERAGE_DIR}" && -d "${COVERAGE_DIR}" ]]; then
+    rm -rf "${COVERAGE_DIR}" || true
+    COVERAGE_DIR=""
+  fi
+}
+trap cleanup EXIT INT TERM
+
+ensure_coverage_dir() {
+  if [[ -z "${COVERAGE_DIR}" ]]; then
+    COVERAGE_DIR="$(mktemp -d)"
+    chmod 777 "${COVERAGE_DIR}"
+  fi
+}
+
+run_dotnet_test_in_container() {
+  local project="$1"
+  local es_version="$2"
+  local csproj="$3"
+  local extra_dotnet_args="$4"
+  local coverage="$5"
+  local merge_coverage="$6"
+
+  local -a compose_run_args=(
+    run --rm --no-deps
+    -e "CSPROJ=${csproj}"
+    -e "EXTRA_DOTNET_ARGS=${extra_dotnet_args}"
+    -e "COLLECT_COVERAGE=${coverage}"
+    -e "MERGE_COVERAGE=${merge_coverage}"
+  )
+
+  if [[ "${coverage}" == "1" ]]; then
+    ensure_coverage_dir
+    compose_run_args+=(-v "${COVERAGE_DIR}:/coverage")
+  fi
+
+  ES_VERSION="${es_version}" ES_PASSWORD="${ES_PASSWORD}" \
+    docker compose -f "${COMPOSE_FILE}" -p "${project}" "${compose_run_args[@]}" \
+    test-runner /bin/bash -euo pipefail -c '
+      rm -rf /tmp/work/src
+      mkdir -p /tmp/work
+      cp -a /repo/src /tmp/work/src
+      cd /tmp/work
+
+      declare -a test_args=(test "${CSPROJ}")
+      if [[ -n "${EXTRA_DOTNET_ARGS}" ]]; then
+        # shellcheck disable=SC2206
+        test_args+=(${EXTRA_DOTNET_ARGS})
+      fi
+
+      if [[ "${COLLECT_COVERAGE}" == "1" ]]; then
+        sed -i "s|</Project>|<ItemGroup><PackageReference Include=\"coverlet.msbuild\" Version=\"2.9.0\" /></ItemGroup></Project>|" "${CSPROJ}"
+        test_args+=(
+          -p:CollectCoverage=true
+          -p:CoverletOutput=/coverage/coverage.json
+          -p:CoverletOutputFormat=json
+          -p:Include="[log4stash]*"
+        )
+        if [[ "${MERGE_COVERAGE}" == "1" && -f /coverage/coverage.json ]]; then
+          test_args+=(-p:MergeWith=/coverage/coverage.json)
+        fi
+      fi
+
+      dotnet "${test_args[@]}"
+    '
+}
+
+run_unit() {
+  local coverage="$1"
+  local project="log4stash-test-unit"
+  ACTIVE_PROJECT="${project}"
+  ACTIVE_ES_VERSION="${DEFAULT_ES_VERSION}"
+
+  echo "==> Running unit tests (coverage=${coverage})..."
+  run_dotnet_test_in_container \
+    "${project}" \
+    "${DEFAULT_ES_VERSION}" \
+    "src/log4stash.UnitTests/log4stash.UnitTests.csproj" \
+    "" \
+    "${coverage}" \
+    "0"
+
+  cleanup_project "${project}" "${DEFAULT_ES_VERSION}"
+  ACTIVE_PROJECT=""
+}
+
+run_integration() {
+  local es_version="$1"
+  local coverage="$2"
+  local merge_coverage="$3"
+  local project="log4stash-test-${es_version//./-}"
+
+  ACTIVE_PROJECT="${project}"
+  ACTIVE_ES_VERSION="${es_version}"
+
+  echo "==> Starting Elasticsearch ${es_version} (es-plain + es-secure)..."
+  ES_VERSION="${es_version}" ES_PASSWORD="${ES_PASSWORD}" \
+    docker compose -f "${COMPOSE_FILE}" -p "${project}" up -d --wait es-plain es-secure
+
+  echo "==> Running integration tests against Elasticsearch ${es_version} (coverage=${coverage}, merge=${merge_coverage})..."
+  run_dotnet_test_in_container \
+    "${project}" \
+    "${es_version}" \
+    "src/log4stash.IntegrationTests/log4stash.IntegrationTests.csproj" \
+    "--settings /tmp/work/src/integration.runsettings" \
+    "${coverage}" \
+    "${merge_coverage}"
+
+  echo "==> Tearing down Elasticsearch ${es_version}..."
+  cleanup_project "${project}" "${es_version}"
+  ACTIVE_PROJECT=""
+}
+
+main() {
+  if [[ $# -lt 1 ]]; then
+    usage
+    exit 1
+  fi
+
+  local mode="$1"
+  shift
+
+  local coverage="0"
+  local es_version="${DEFAULT_ES_VERSION}"
+  local es_version_set="0"
+
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --coverage)
+        coverage="1"
+        ;;
+      -h|--help)
+        usage
+        exit 0
+        ;;
+      *)
+        if [[ "${mode}" == "integration" && "${es_version_set}" == "0" ]]; then
+          es_version="$1"
+          es_version_set="1"
+        else
+          echo "Unknown argument: $1" >&2
+          usage
+          exit 1
+        fi
+        ;;
+    esac
+    shift
+  done
+
+  case "${mode}" in
+    unit)
+      run_unit "${coverage}"
+      ;;
+    integration)
+      run_integration "${es_version}" "${coverage}" "0"
+      ;;
+    all)
+      run_unit "${coverage}"
+      for ver in "${ALL_ES_VERSIONS[@]}"; do
+        run_integration "${ver}" "${coverage}" "${coverage}"
+      done
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    *)
+      echo "Unknown mode: ${mode}" >&2
+      usage
+      exit 1
+      ;;
+  esac
+}
+
+main "$@"

@@ -1,0 +1,82 @@
+services:
+  cert-gen:
+    image: mcr.microsoft.com/dotnet/sdk:2.1
+    command:
+      - /bin/sh
+      - -ec
+      - |
+        cat > /tmp/openssl-san.cnf <<'EOF'
+        [req]
+        distinguished_name = req_distinguished_name
+        x509_extensions = v3_req
+        prompt = no
+        [req_distinguished_name]
+        CN = es-secure
+        [v3_req]
+        subjectAltName = DNS:es-secure
+        EOF
+        openssl req -x509 -nodes -newkey rsa:2048 -days 7 \
+          -keyout /certs/es-secure.key \
+          -out /certs/es-secure.crt \
+          -config /tmp/openssl-san.cnf \
+          -extensions v3_req
+        chmod 644 /certs/es-secure.key /certs/es-secure.crt
+    volumes:
+      - es-certs:/certs
+
+  es-plain:
+    image: docker.elastic.co/elasticsearch/elasticsearch:${ES_VERSION:-8.19.26}
+    environment:
+      - discovery.type=single-node
+      - xpack.security.enabled=false
+      - ES_JAVA_OPTS=-Xms512m -Xmx512m
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://127.0.0.1:9200/_cluster/health >/dev/null"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 15s
+
+  es-secure:
+    image: docker.elastic.co/elasticsearch/elasticsearch:${ES_VERSION:-8.19.26}
+    depends_on:
+      cert-gen:
+        condition: service_completed_successfully
+    environment:
+      - discovery.type=single-node
+      - xpack.security.enabled=true
+      - ELASTIC_PASSWORD=${ES_PASSWORD:-TestPassword123!}
+      - xpack.security.http.ssl.enabled=true
+      - xpack.security.http.ssl.key=/usr/share/elasticsearch/config/certs/es-secure.key
+      - xpack.security.http.ssl.certificate=/usr/share/elasticsearch/config/certs/es-secure.crt
+      - xpack.security.transport.ssl.enabled=false
+      - ES_JAVA_OPTS=-Xms512m -Xmx512m
+    volumes:
+      - es-certs:/usr/share/elasticsearch/config/certs:ro
+    healthcheck:
+      test: ["CMD-SHELL", "curl -skf -u \"elastic:${ES_PASSWORD:-TestPassword123!}\" https://127.0.0.1:9200/_cluster/health >/dev/null"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 15s
+
+  test-runner:
+    image: mcr.microsoft.com/dotnet/sdk:2.1
+    working_dir: /tmp/work
+    environment:
+      - HOME=/tmp
+      - DOTNET_CLI_HOME=/tmp
+      - NUGET_PACKAGES=/nuget-cache
+      - DOTNET_CLI_TELEMETRY_OPTOUT=1
+      - ES_HOST=es-plain
+      - ES_PORT=9200
+      - ES_SECURE_HOST=es-secure
+      - ES_SECURE_PORT=9200
+      - ES_PASSWORD=${ES_PASSWORD:-TestPassword123!}
+    volumes:
+      - .:/repo:ro
+      - nuget-cache:/nuget-cache
+
+volumes:
+  es-certs:
+  nuget-cache:
