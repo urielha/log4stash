@@ -1,6 +1,6 @@
 <RunSettings>
   <!-- Parameters used by tests at runtime -->
   <TestRunParameters>
-    <Parameter name ="configFile" value="logconfig.es7.xml" />
+    <Parameter name="configFile" value="logConfig.xml" />
   </TestRunParameters>
 </RunSettings>

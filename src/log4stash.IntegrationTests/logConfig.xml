@@ -15,16 +15,11 @@
         </Server>
       </Servers>
       <IndexName>log_test_%{+yyyy.MM.dd}</IndexName>
-      <IndexType>LogEvent</IndexType>
       <Bulksize>1</Bulksize>
       <BulkIdleTimeout>-1</BulkIdleTimeout>
       <IndexAsync>False</IndexAsync>
-      <_fixedFields>Partial</_fixedFields>
+      <FixedFields>Partial</FixedFields>
       <TolerateLogLogInSec>5</TolerateLogLogInSec>
-      <Template>
-        <Name>template1</Name>
-        <FileName>template.json</FileName>
-      </Template>
       <ElasticFilters>
         <Add>
           <Key>@type</Key>

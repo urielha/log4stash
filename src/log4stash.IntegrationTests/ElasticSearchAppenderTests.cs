@@ -10,7 +10,6 @@ using log4net;
 using log4net.Core;
 using log4stash.Configuration;
 using log4stash.Filters;
-using Nest;
 using Newtonsoft.Json.Linq;
 using NUnit.Framework;
 
@@ -26,10 +25,10 @@ namespace log4stash.IntegrationTests
         {
             _log.Info("loggingtest");
 
-            Client.Indices.Refresh(TestIndex);
+            Client.RefreshIndex(TestIndex);
 
             var searchResults =
-                Client.Search<JObject>(s => s.AllIndices().Query(q => q.Term("Message", "loggingtest")));
+                Client.Search(TestIndex, new { term = new { Message = "loggingtest" } });
 
             Assert.AreEqual(1, searchResults.Total);
         }
@@ -53,10 +52,9 @@ namespace log4stash.IntegrationTests
             ThreadContext.Properties[idSource] = idValue;
             _log.Info("loggingtest");
 
-            Client.Indices.Refresh(TestIndex);
+            Client.RefreshIndex(TestIndex);
 
-            var searchResults = Client.Search<JObject>(s =>
-                s.AllIndices().Query(q => q.Ids(descriptor => descriptor.Values(idValue))));
+            var searchResults = Client.Search(TestIndex, new { ids = new { values = new[] { idValue } } });
             QueryConfiguration(appender =>
             {
                 if (oldDocId == null)
@@ -82,27 +80,32 @@ namespace log4stash.IntegrationTests
                 appender.IndexAsync = true;
             });
 
-            _log.Info("dummy async");
-
-            int tries = 5;
-            ISearchResponse<JObject> searchResults = null;
-            while (--tries >= 0)
+            try
             {
-                Client.Indices.Refresh(TestIndex);
+                _log.Info("dummy async");
 
-                searchResults = Client.Search<JObject>(s => s.AllIndices().AllIndices());
-
-                if (searchResults.Total > 0)
+                int tries = 50;
+                SearchResult searchResults = null;
+                while (--tries >= 0)
                 {
-                    break;
+                    Client.RefreshIndex(TestIndex);
+
+                    searchResults = Client.Search(TestIndex);
+
+                    if (searchResults.Total > 0)
+                    {
+                        break;
+                    }
+
+                    Thread.Sleep(100);
                 }
 
-                Thread.Sleep(100);
+                Assert.AreEqual(1, searchResults.Total);
             }
-
-            Assert.AreEqual(1, searchResults.Total);
-
-            QueryConfiguration(appender => { appender.IndexAsync = originIndexAsync; });
+            finally
+            {
+                QueryConfiguration(appender => { appender.IndexAsync = originIndexAsync; });
+            }
         }
 
         [Test]
@@ -122,10 +125,10 @@ namespace log4stash.IntegrationTests
 
             _log.Logger.Repository.Log(loggingEvent);
 
-            Client.Indices.Refresh(TestIndex);
+            Client.RefreshIndex(TestIndex);
 
             var searchResults =
-                Client.Search<JObject>(s => s.AllIndices().Query(q => q.Term("Message", "loggingtest")));
+                Client.Search(TestIndex, new { term = new { Message = "loggingtest" } });
 
             Assert.AreEqual(1, searchResults.Total);
             var doc = searchResults.Documents.First();
@@ -137,10 +140,10 @@ namespace log4stash.IntegrationTests
         {
             _log.Info("loggingtest");
 
-            Client.Indices.Refresh(TestIndex);
+            Client.RefreshIndex(TestIndex);
 
             var searchResults =
-                Client.Search<JObject>(s => s.AllIndices().Query(q => q.Term("Message", "loggingtest")));
+                Client.Search(TestIndex, new { term = new { Message = "loggingtest" } });
 
             Assert.AreEqual(1, searchResults.Total);
             var doc = searchResults.Documents.First();
@@ -157,15 +160,15 @@ namespace log4stash.IntegrationTests
             LogicalThreadContext.Properties["logicalThreadDynamicProperty"] = "local thread";
             _log.Info("loggingtest");
 
-            Client.Indices.Refresh(TestIndex);
+            Client.RefreshIndex(TestIndex);
             var searchResults =
-                Client.Search<dynamic>(s => s.AllIndices().Query(q => q.Term("Message", "loggingtest")));
+                Client.Search(TestIndex, new { term = new { Message = "loggingtest" } });
 
             Assert.AreEqual(1, searchResults.Total);
             var firstEntry = searchResults.Documents.First();
-            Assert.AreEqual("global", firstEntry.globalDynamicProperty.ToString());
-            Assert.AreEqual("thread", firstEntry.threadDynamicProperty.ToString());
-            Assert.AreEqual("local thread", firstEntry.logicalThreadDynamicProperty.ToString());
+            Assert.AreEqual("global", firstEntry["globalDynamicProperty"].ToString());
+            Assert.AreEqual("thread", firstEntry["threadDynamicProperty"].ToString());
+            Assert.AreEqual("local thread", firstEntry["logicalThreadDynamicProperty"].ToString());
         }
 
         [Test]
@@ -175,9 +178,9 @@ namespace log4stash.IntegrationTests
             log4net.LogicalThreadContext.Properties["Level"] = value;
             _log.Debug("debug kuku");
 
-            Client.Indices.Refresh(TestIndex);
+            Client.RefreshIndex(TestIndex);
 
-            var searchResults = Client.Search<JObject>(s => s.AllIndices().Take(1));
+            var searchResults = Client.Search(TestIndex, size: 1);
 
             Assert.AreEqual(1, searchResults.Total);
             var doc = searchResults.Documents.First();
@@ -191,9 +194,9 @@ namespace log4stash.IntegrationTests
             log4net.LogicalThreadContext.Properties["NullProperty"] = null;
             _log.Debug("debug kuku");
 
-            Client.Indices.Refresh(TestIndex);
+            Client.RefreshIndex(TestIndex);
 
-            var searchResults = Client.Search<JObject>(s => s.AllIndices().Take(1));
+            var searchResults = Client.Search(TestIndex, size: 1);
 
             Assert.AreEqual(1, searchResults.Total);
             var doc = searchResults.Documents.First();
@@ -236,26 +239,26 @@ namespace log4stash.IntegrationTests
                 "this is message{1}key{0}value{1}another {0} 'another'{1}object{0}[this is object :)]",
                 valueSplit[0].TrimStart('\\'), fieldSplit[0].TrimStart('\\'));
 
-            Client.Indices.Refresh(TestIndex);
-            var searchResults = Client.Search<dynamic>(s => s.AllIndices().Take(1));
+            Client.RefreshIndex(TestIndex);
+            var searchResults = Client.Search(TestIndex, size: 1);
 
             var entry = searchResults.Documents.First();
 
             QueryConfiguration(appender => appender.ElasticFilters = oldFilters);
 
-            Assert.IsNotNull(entry.key);
-            Assert.AreEqual("value", entry.key.ToString());
+            Assert.IsNotNull(entry["key"]);
+            Assert.AreEqual("value", entry["key"].ToString());
 
             Assert.IsNotNull(entry["object"]);
             Assert.AreEqual("this is object :)", entry["object"].ToString());
 
-            if (entry.another == null)
+            if (entry["another"] == null)
             {
                 Assert.IsTrue(expectAnotherToBeNull, "only on the spaces issues test this 'another' should be null");
             }
             else
             {
-                Assert.AreEqual("another", entry.another.ToString());
+                Assert.AreEqual("another", entry["another"].ToString());
             }
         }
 
@@ -265,11 +268,11 @@ namespace log4stash.IntegrationTests
             var newGuid = Guid.NewGuid();
             _log.Error("error! name is UnknownError and guid " + newGuid);
 
-            Client.Indices.Refresh(TestIndex);
-            var res = Client.Search<dynamic>(s => s.AllIndices().Take((1)));
+            Client.RefreshIndex(TestIndex);
+            var res = Client.Search(TestIndex, size: 1);
             var doc = res.Documents.First();
-            Assert.AreEqual("UnknownError", doc.name.ToString());
-            Assert.AreEqual(newGuid.ToString(), doc.the_guid.ToString());
+            Assert.AreEqual("UnknownError", doc["name"].ToString());
+            Assert.AreEqual(newGuid.ToString(), doc["the_guid"].ToString());
             Assert.That(doc["0"], Is.Null.Or.Empty);
         }
 
@@ -278,9 +281,9 @@ namespace log4stash.IntegrationTests
         {
             _log.Info("someIds=[123, 124 ,125 , 007] anotherIds=[33]");
 
-            Client.Indices.Refresh(TestIndex);
+            Client.RefreshIndex(TestIndex);
 
-            var res = Client.Search<JObject>(s => s.AllIndices().Take(1));
+            var res = Client.Search(TestIndex, size: 1);
             var doc = res.Documents.First();
             Assert.AreEqual(true, doc["someIds"].HasValues);
             Assert.Contains("123", doc["someIds"].Values<string>().ToArray());
@@ -295,9 +298,9 @@ namespace log4stash.IntegrationTests
             log4net.GlobalContext.Properties["shouldBeString"] = sp;
             _log.Debug("dummy");
 
-            Client.Indices.Refresh(TestIndex);
+            Client.RefreshIndex(TestIndex);
 
-            var res = Client.Search<JObject>(s => s.AllIndices().Take(1));
+            var res = Client.Search(TestIndex, size: 1);
             var doc = res.Documents.First();
 
             Assert.AreEqual(doc["shouldBeString"].Value<string>(), sp.GetInnerGuid());
@@ -322,20 +325,26 @@ namespace log4stash.IntegrationTests
                 appender.ElasticFilters = newFilters;
             });
 
-            LogicalThreadContext.Stacks[sourceKey].Push("name1");
-            LogicalThreadContext.Stacks[sourceKey].Push("name2");
-            _log.Info("hi");
+            try
+            {
+                LogicalThreadContext.Stacks[sourceKey].Push("name1");
+                LogicalThreadContext.Stacks[sourceKey].Push("name2");
+                _log.Info("hi");
 
-            Client.Indices.Refresh(TestIndex);
+                Client.RefreshIndex(TestIndex);
 
-            var res = Client.Search<JObject>(s => s.AllIndices().Take(1));
-            var doc = res.Documents.First();
-            var usrName = doc[sourceKey];
-            Assert.NotNull(usrName);
-            Assert.AreEqual("name1", usrName[0].Value<string>());
-            Assert.AreEqual("name2", usrName[1].Value<string>());
-
-            QueryConfiguration(appender => { appender.ElasticFilters = oldFilters; });
+                var res = Client.Search(TestIndex, size: 1);
+                var doc = res.Documents.First();
+                var usrName = doc[sourceKey];
+                Assert.NotNull(usrName);
+                Assert.AreEqual("name1", usrName[0].Value<string>());
+                Assert.AreEqual("name2", usrName[1].Value<string>());
+            }
+            finally
+            {
+                LogicalThreadContext.Stacks[sourceKey].Clear();
+                QueryConfiguration(appender => { appender.ElasticFilters = oldFilters; });
+            }
         }
 
         [Test]
@@ -365,8 +374,8 @@ namespace log4stash.IntegrationTests
             log4net.LogicalThreadContext.Properties[sourceKey] = jObject.ToString();
             _log.Info("logging jsonObject");
 
-            Client.Indices.Refresh(TestIndex);
-            var res = Client.Search<JObject>(s => s.AllIndices().Take(1));
+            Client.RefreshIndex(TestIndex);
+            var res = Client.Search(TestIndex, size: 1);
             var doc = res.Documents.First();
 
             QueryConfiguration(appender => { appender.ElasticFilters = oldFilters; });
@@ -441,9 +450,9 @@ namespace log4stash.IntegrationTests
             LogicalThreadContext.Properties[sourceKey] = xmlString;
             _log.Info("logging xmlObject");
 
-            Client.Indices.Refresh(TestIndex);
+            Client.RefreshIndex(TestIndex);
 
-            var res = Client.Search<JObject>(s => s.AllIndices().Take(1));
+            var res = Client.Search(TestIndex, size: 1);
             var doc = res.Documents.First();
 
             QueryConfiguration(appender => { appender.ElasticFilters = oldFilters; });
@@ -485,24 +494,40 @@ namespace log4stash.IntegrationTests
                 appender.BulkIdleTimeout = timeout;
             });
 
-            for (int i = 0; i < 10; i++)
+            try
             {
-                _log.Info("info...");
+                for (int i = 0; i < 10; i++)
+                {
+                    _log.Info("info...");
+                }
+
+                Thread.Sleep(timeout + 1000);
+
+                SearchResult res = null;
+                int tries = 30;
+                while (--tries >= 0)
+                {
+                    Client.RefreshIndex(TestIndex);
+                    res = Client.Search(TestIndex);
+                    if (res.Total > 0)
+                    {
+                        break;
+                    }
+
+                    Thread.Sleep(100);
+                }
+
+                Assert.AreEqual(1, res.Total);
             }
-
-            Thread.Sleep(timeout + 1000);
-
-            Client.Indices.Refresh(TestIndex);
-
-            var res = Client.Search<JObject>(s => s.AllIndices());
-            Assert.AreEqual(1, res.Total);
-
-            QueryConfiguration(appender =>
+            finally
             {
-                appender.DropEventsOverBulkLimit = false;
-                appender.BulkSize = oldBulkSize;
-                appender.BulkIdleTimeout = oldTimeout;
-            });
+                QueryConfiguration(appender =>
+                {
+                    appender.DropEventsOverBulkLimit = false;
+                    appender.BulkSize = oldBulkSize;
+                    appender.BulkIdleTimeout = oldTimeout;
+                });
+            }
         }
 
         [Test]
