@@ -107,6 +107,8 @@ You can also set any public property in the appender/filter which didn't appear 
 	<Template>
 		<Name>templateName</Name>
 		<FileName>path2template.json</FileName>
+		<!-- optional: false (default) uses legacy _template; true uses composable _index_template (recommended for ES 8, required for ES 9) -->
+		<UseIndexTemplate>true</UseIndexTemplate>
 	</Template>
 
 	<!--Only one credential type can be used at once-->
@@ -208,7 +210,21 @@ Note that the filters got called by the order they appeared in the config (as sh
 ### Templates:
 To get to know the [ElasticSearch templates](https://www.elastic.co/guide/en/elasticsearch/reference/current/indices-templates.html) follow the link.
 
-Sample template could be found in: [log-index-spec.json](https://github.com/urielha/log4stash/blob/master/scripts/log-index-spec.json). And more complex template with dynamic mappings can be found in the tests template: [template.json](https://github.com/urielha/log4stash/blob/master/src/log4stash.Tests/template.json)
+To configure composable index templates (`/_index_template/<name>`), enable `<UseIndexTemplate>true</UseIndexTemplate>` in the `<Template>` element:
+
+```xml
+<Template>
+	<Name>templateName</Name>
+	<FileName>template.composable.json</FileName>
+	<UseIndexTemplate>true</UseIndexTemplate>
+</Template>
+```
+
+For backwards compatibility, `UseIndexTemplate` defaults to `false`, which targets the legacy `/_template` endpoint (deprecated in Elasticsearch 8 and removed in Elasticsearch 9). Elasticsearch 8 and 9 users should set `<UseIndexTemplate>true</UseIndexTemplate>`.
+
+When `<UseIndexTemplate>true</UseIndexTemplate>` is enabled, the template JSON file must use Elasticsearch's composable index template format (`index_patterns` plus a `template` block containing `settings`/`mappings`). See [template.composable.json](src/log4stash.IntegrationTests/template.composable.json) for a working example.
+
+Legacy sample templates can be found in [log-index-spec.json](https://github.com/urielha/log4stash/blob/master/scripts/log-index-spec.json) and, with dynamic mappings, in [template.json](src/log4stash.IntegrationTests/template.json).
 
 You can follow the link to read more about [dynamic mappings](https://www.elastic.co/guide/en/elasticsearch/reference/current/default-mapping.html).
 
@@ -223,10 +239,25 @@ Thanks to [@jptoto](https://github.com/jptoto) for the idea and the first workin
 Many thanks to [@mpdreamz](https://github.com/Mpdreamz) and the team for their great work on the NEST library!
 The inspiration to the filters and style had taken from [elasticsearch/logstash](https://github.com/elasticsearch/logstash) project.
 
+### Running Tests:
+
+Unit tests and the Elasticsearch 8 / 9 integration test matrix can be run via Docker Compose using [`scripts/run-tests.sh`](scripts/run-tests.sh), with no local .NET SDK required:
+
+```bash
+# Unit tests (with optional Coverlet coverage)
+./scripts/run-tests.sh unit [--coverage] [--coverage-out <dir>]
+
+# Integration tests against Elasticsearch 8 or 9 (plain HTTP + secured HTTPS/Basic/ApiKey)
+./scripts/run-tests.sh integration [8.19.26|9.5.7] [--coverage] [--coverage-out <dir>]
+
+# Full suite (unit + ES 8.19.26 + ES 9.5.7) with merged coverage
+./scripts/run-tests.sh all [--coverage] [--coverage-out <dir>]
+```
+
 ### Build status:
 
-The CI is running on Azure DevOps and tested against ElasticSearch 5,6,7 every time.
-Support for lower ElasticSearch versions is no longer maintained.
+CI runs on GitHub Actions ([.github/workflows/ci.yml](.github/workflows/ci.yml)), running unit tests and integration tests against Elasticsearch 8 (`8.19.26`) and 9 (`9.5.7`).
+Historically, CI ran on Azure DevOps against ElasticSearch 5, 6, and 7; support for lower ElasticSearch versions is no longer maintained.
 
 [AzureDevOpsImg]:https://erangil.visualstudio.com/log4stash/_apis/build/status/log4stash%20CI?branchName=master
 
