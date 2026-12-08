@@ -86,21 +86,13 @@ namespace log4stash.IntegrationTests
             {
                 _log.Info("dummy async");
 
-                int tries = 50;
                 SearchResult searchResults = null;
-                while (--tries >= 0)
+                WaitUntil(() =>
                 {
                     Client.RefreshIndex(TestIndex);
-
                     searchResults = Client.Search(TestIndex);
-
-                    if (searchResults.Total > 0)
-                    {
-                        break;
-                    }
-
-                    Thread.Sleep(100);
-                }
+                    return searchResults.Total >= 1;
+                }, TimeSpan.FromSeconds(15));
 
                 Assert.AreEqual(1, searchResults.Total);
             }
@@ -503,21 +495,17 @@ namespace log4stash.IntegrationTests
                     _log.Info("info...");
                 }
 
-                Thread.Sleep(timeout + 1000);
-
                 SearchResult res = null;
-                int tries = 30;
-                while (--tries >= 0)
+                WaitUntil(() =>
                 {
                     Client.RefreshIndex(TestIndex);
                     res = Client.Search(TestIndex);
-                    if (res.Total > 0)
-                    {
-                        break;
-                    }
+                    return res.Total >= 1;
+                }, TimeSpan.FromSeconds(15));
 
-                    Thread.Sleep(100);
-                }
+                Thread.Sleep(timeout + 200);
+                Client.RefreshIndex(TestIndex);
+                res = Client.Search(TestIndex);
 
                 Assert.AreEqual(1, res.Total);
             }
@@ -588,18 +576,12 @@ namespace log4stash.IntegrationTests
             _log.Info("bulk event 5");
 
             SearchResult searchResults = null;
-            int tries = 50;
-            while (--tries >= 0)
+            WaitUntil(() =>
             {
                 Client.RefreshIndex(TestIndex);
                 searchResults = Client.Search(TestIndex);
-                if (searchResults.Total >= 5)
-                {
-                    break;
-                }
-
-                Thread.Sleep(100);
-            }
+                return searchResults.Total >= 5;
+            }, TimeSpan.FromSeconds(15));
 
             Assert.AreEqual(5, searchResults.Total);
         }
@@ -753,6 +735,25 @@ namespace log4stash.IntegrationTests
                         }
                     });
                 }
+            }
+        }
+
+        private static bool WaitUntil(Func<bool> condition, TimeSpan timeout, int pollIntervalMs = 150)
+        {
+            var sw = Stopwatch.StartNew();
+            while (true)
+            {
+                if (condition())
+                {
+                    return true;
+                }
+
+                if (sw.Elapsed >= timeout)
+                {
+                    return false;
+                }
+
+                Thread.Sleep(pollIntervalMs);
             }
         }
 

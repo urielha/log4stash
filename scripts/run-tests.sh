@@ -12,18 +12,27 @@ ALL_ES_VERSIONS=("8.19.26" "9.5.7")
 ACTIVE_PROJECT=""
 ACTIVE_ES_VERSION="${DEFAULT_ES_VERSION}"
 COVERAGE_DIR=""
+COVERAGE_DIR_OWNED="0"
 
 usage() {
   cat <<EOF
 Usage: $(basename "$0") <mode> [options]
 
 Modes:
-  unit [--coverage]                        Run unit tests in Docker (no Elasticsearch).
-  integration [es_version] [--coverage]    Run integration tests against ES plain + secure
+  unit [--coverage] [--coverage-out <dir>]
+                                           Run unit tests in Docker (no Elasticsearch).
+  integration [es_version] [--coverage] [--coverage-out <dir>]
+                                           Run integration tests against ES plain + secure
                                            (default es_version: ${DEFAULT_ES_VERSION}).
-  all [--coverage]                         Run unit tests, then integration tests against
+  all [--coverage] [--coverage-out <dir>]
+                                           Run unit tests, then integration tests against
                                            ES ${ALL_ES_VERSIONS[0]} and ES ${ALL_ES_VERSIONS[1]}.
                                            With --coverage, merges Coverlet coverage across runs.
+
+Options:
+  --coverage                               Collect Coverlet coverage (json and cobertura).
+  --coverage-out <dir>                     Write coverage files to <dir> (implies --coverage)
+                                           and preserve <dir> after exit.
 EOF
 }
 
@@ -41,9 +50,10 @@ cleanup() {
     cleanup_project "${ACTIVE_PROJECT}" "${ACTIVE_ES_VERSION}"
     ACTIVE_PROJECT=""
   fi
-  if [[ -n "${COVERAGE_DIR}" && -d "${COVERAGE_DIR}" ]]; then
+  if [[ "${COVERAGE_DIR_OWNED}" == "1" && -n "${COVERAGE_DIR}" && -d "${COVERAGE_DIR}" ]]; then
     rm -rf "${COVERAGE_DIR}" || true
     COVERAGE_DIR=""
+    COVERAGE_DIR_OWNED="0"
   fi
 }
 trap cleanup EXIT INT TERM
@@ -51,6 +61,7 @@ trap cleanup EXIT INT TERM
 ensure_coverage_dir() {
   if [[ -z "${COVERAGE_DIR}" ]]; then
     COVERAGE_DIR="$(mktemp -d)"
+    COVERAGE_DIR_OWNED="1"
     chmod 777 "${COVERAGE_DIR}"
   fi
 }
@@ -91,11 +102,10 @@ run_dotnet_test_in_container() {
       fi
 
       if [[ "${COLLECT_COVERAGE}" == "1" ]]; then
-        sed -i "s|</Project>|<ItemGroup><PackageReference Include=\"coverlet.msbuild\" Version=\"2.9.0\" /></ItemGroup></Project>|" "${CSPROJ}"
         test_args+=(
           -p:CollectCoverage=true
-          -p:CoverletOutput=/coverage/coverage.json
-          -p:CoverletOutputFormat=json
+          -p:CoverletOutput=/coverage/
+          -p:CoverletOutputFormat=\"json,cobertura\"
           -p:Include="[log4stash]*"
         )
         if [[ "${MERGE_COVERAGE}" == "1" && -f /coverage/coverage.json ]]; then
@@ -104,6 +114,9 @@ run_dotnet_test_in_container() {
       fi
 
       dotnet "${test_args[@]}"
+      if [[ "${COLLECT_COVERAGE}" == "1" ]]; then
+        chmod a+r /coverage/* 2>/dev/null || true
+      fi
     '
 }
 
@@ -163,12 +176,32 @@ main() {
   shift
 
   local coverage="0"
+  local coverage_out=""
   local es_version="${DEFAULT_ES_VERSION}"
   local es_version_set="0"
 
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --coverage)
+        coverage="1"
+        ;;
+      --coverage-out)
+        if [[ $# -lt 2 || -z "$2" ]]; then
+          echo "Error: --coverage-out requires a directory argument." >&2
+          usage
+          exit 1
+        fi
+        coverage="1"
+        coverage_out="$2"
+        shift
+        ;;
+      --coverage-out=*)
+        coverage_out="${1#*=}"
+        if [[ -z "${coverage_out}" ]]; then
+          echo "Error: --coverage-out requires a directory argument." >&2
+          usage
+          exit 1
+        fi
         coverage="1"
         ;;
       -h|--help)
@@ -188,6 +221,12 @@ main() {
     esac
     shift
   done
+
+  if [[ -n "${coverage_out}" ]]; then
+    mkdir -p "${coverage_out}"
+    COVERAGE_DIR="$(cd "${coverage_out}" && pwd)"
+    COVERAGE_DIR_OWNED="0"
+  fi
 
   case "${mode}" in
     unit)

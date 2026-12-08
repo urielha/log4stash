@@ -25,7 +25,13 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Run unit tests with coverage
-        run: ./scripts/run-tests.sh unit --coverage
+        run: ./scripts/run-tests.sh unit --coverage --coverage-out coverage
+
+      - name: Upload coverage artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-test-coverage
+          path: coverage/
 
   integration-tests:
     name: Integration Tests (ES ${{ matrix.es-version }})
