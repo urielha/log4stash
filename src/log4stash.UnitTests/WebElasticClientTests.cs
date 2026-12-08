@@ -343,42 +343,40 @@ namespace log4stash.UnitTests
             _eventWriter.DidNotReceiveWithAnyArgs().Error(null, null, null);
         }
 
-        [TestCase(true)]
-        [TestCase(false)]
-        public void PUT_TEMPLATE_RAW_WITH_USE_INDEX_TEMPLATE_FORWARDS_TO_REQUEST_FACTORY(bool useIndexTemplate)
+        [Test]
+        public void PUT_INDEX_TEMPLATE_RAW_FORWARDS_TO_INDEX_TEMPLATE_REQUEST_FACTORY()
         {
             var restClient = Substitute.For<IRestClient>();
             _clientFactory.Create(null, 0, null).ReturnsForAnyArgs(restClient);
+            var factory = Substitute.For<IRequestFactory, IIndexTemplateRequestFactory>();
+            var indexTemplateFactory = (IIndexTemplateRequestFactory)factory;
             var request = Substitute.For<IRestRequest>();
-            _requestFactory.CreatePutTemplateRequest("tpl", "body", useIndexTemplate).Returns(request);
+            indexTemplateFactory.CreatePutIndexTemplateRequest("tpl", "body").Returns(request);
             var client = new WebElasticClient(OneServer, 1000, false, false, _authenticator, _clientFactory,
-                _requestFactory, _responseValidator, _eventWriter);
+                factory, _responseValidator, _eventWriter);
 
-            client.PutTemplateRaw("tpl", "body", useIndexTemplate);
+            client.PutIndexTemplateRaw("tpl", "body");
 
-            _requestFactory.Received(1).CreatePutTemplateRequest("tpl", "body", useIndexTemplate);
+            indexTemplateFactory.Received(1).CreatePutIndexTemplateRequest("tpl", "body");
+            factory.DidNotReceiveWithAnyArgs().CreatePutTemplateRequest(null, null);
             restClient.Received(1).Execute(request);
+            _eventWriter.DidNotReceiveWithAnyArgs().Error(null, null);
             _eventWriter.DidNotReceiveWithAnyArgs().Error(null, null, null);
         }
 
-        [TestCase(true)]
-        [TestCase(false)]
-        public async Task PUT_TEMPLATE_RAW_ASYNC_WITH_USE_INDEX_TEMPLATE_FORWARDS_TO_REQUEST_FACTORY(bool useIndexTemplate)
+        [Test]
+        public void PUT_INDEX_TEMPLATE_RAW_LOGS_ERROR_WHEN_REQUEST_FACTORY_DOES_NOT_IMPLEMENT_INDEX_TEMPLATE_FACTORY()
         {
             var restClient = Substitute.For<IRestClient>();
             _clientFactory.Create(null, 0, null).ReturnsForAnyArgs(restClient);
-            var request = Substitute.For<IRestRequest>();
-            _requestFactory.CreatePutTemplateRequest("tpl", "body", useIndexTemplate).Returns(request);
             var client = new WebElasticClient(OneServer, 1000, false, false, _authenticator, _clientFactory,
                 _requestFactory, _responseValidator, _eventWriter);
 
-            await client.PutTemplateRawAsync("tpl", "body", useIndexTemplate);
+            client.PutIndexTemplateRaw("tpl", "body");
 
-            _requestFactory.Received(1).CreatePutTemplateRequest("tpl", "body", useIndexTemplate);
-#pragma warning disable 618
-            await restClient.Received(1).ExecuteTaskAsync(request);
-#pragma warning restore 618
-            _eventWriter.DidNotReceiveWithAnyArgs().Error(null, null, null);
+            _eventWriter.Received(1).Error(typeof(WebElasticClient), Arg.Any<string>());
+            _requestFactory.DidNotReceiveWithAnyArgs().CreatePutTemplateRequest(null, null);
+            restClient.DidNotReceiveWithAnyArgs().Execute(null);
         }
 
         [TestCase(false, false)]

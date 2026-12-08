@@ -7,6 +7,5 @@ namespace log4stash.ElasticClient
     {
         IRestRequest PrepareRequest(IEnumerable<InnerBulkOperation> bulk);
         IRestRequest CreatePutTemplateRequest(string templateName, string rawBody);
-        IRestRequest CreatePutTemplateRequest(string templateName, string rawBody, bool useIndexTemplate);
     }
 }

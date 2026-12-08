@@ -129,7 +129,15 @@ namespace log4stash
                 var rawBody = _fileAccessor.ReadAllText(Template.FileName);
                 if (Template.UseIndexTemplate)
                 {
-                    _client.PutTemplateRaw(Template.Name, rawBody, true);
+                    var indexTemplateClient = _client as IIndexTemplateClient;
+                    if (indexTemplateClient != null)
+                    {
+                        indexTemplateClient.PutIndexTemplateRaw(Template.Name, rawBody);
+                    }
+                    else
+                    {
+                        _eventWriter.Error(GetType(), "Configured IElasticsearchClient does not implement IIndexTemplateClient; cannot upload composable index template.");
+                    }
                 }
                 else
                 {

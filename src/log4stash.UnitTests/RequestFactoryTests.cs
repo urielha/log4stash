@@ -150,7 +150,7 @@ namespace log4stash.UnitTests
         }
 
         [Test]
-        public void CreatePutTemplateRequest_TwoArgs_UsesLegacyTemplateEndpoint()
+        public void CreatePutTemplateRequest_UsesLegacyTemplateEndpoint()
         {
             const string rawBody = "{\"index_patterns\":[\"logs-*\"]}";
 
@@ -164,25 +164,11 @@ namespace log4stash.UnitTests
         }
 
         [Test]
-        public void CreatePutTemplateRequest_ThreeArgsFalse_UsesLegacyTemplateEndpoint()
+        public void CreatePutIndexTemplateRequest_UsesIndexTemplateEndpoint()
         {
             const string rawBody = "{\"index_patterns\":[\"logs-*\"]}";
 
-            var request = _factory.CreatePutTemplateRequest("my-template", rawBody, false);
-
-            request.Resource.Should().Be("_template/my-template");
-            request.Method.Should().Be(Method.PUT);
-            var body = GetBodyValue(request, out var contentType);
-            contentType.Should().Be("application/json");
-            body.Should().Be(rawBody);
-        }
-
-        [Test]
-        public void CreatePutTemplateRequest_ThreeArgsTrue_UsesIndexTemplateEndpoint()
-        {
-            const string rawBody = "{\"index_patterns\":[\"logs-*\"]}";
-
-            var request = _factory.CreatePutTemplateRequest("my-template", rawBody, true);
+            var request = _factory.CreatePutIndexTemplateRequest("my-template", rawBody);
 
             request.Resource.Should().Be("_index_template/my-template");
             request.Method.Should().Be(Method.PUT);
