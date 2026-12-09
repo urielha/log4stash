@@ -8,6 +8,10 @@ namespace log4stash.Authentication
         private readonly IExternalEventWriter _eventWriter;
         private IAuthenticationMethod _innerMethod;
 
+        public AuthenticationMethodChooser() : this(new LogLogEventWriter())
+        {
+        }
+
         public AuthenticationMethodChooser(IExternalEventWriter eventWriter)
         {
             _eventWriter = eventWriter;

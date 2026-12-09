@@ -1,10 +1,14 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text;
 using FluentAssertions;
+using log4net;
+using log4net.Config;
+using log4net.Util;
 using log4stash.Authentication;
 using log4stash.Authentication.Aws;
 using log4stash.Configuration;
@@ -420,6 +424,139 @@ namespace log4stash.UnitTests
 
             signer.ExposeCanonicalizeHeaders(null).Should().BeEmpty();
             signer.ExposeCanonicalizeHeaders(new Dictionary<string, string>()).Should().BeEmpty();
+        }
+
+        [Test]
+        public void XmlConfigurator_WithBasicAuthenticationMethod_ConfiguresAppenderWithoutErrors()
+        {
+            const string xml = @"
+<log4net>
+  <appender name=""ElasticSearchAppender"" type=""log4stash.ElasticSearchAppender, log4stash"">
+    <Server>localhost</Server>
+    <Port>9200</Port>
+    <BulkIdleTimeout>-1</BulkIdleTimeout>
+    <AuthenticationMethod>
+      <Basic>
+        <Username>elastic</Username>
+        <Password>secret</Password>
+      </Basic>
+    </AuthenticationMethod>
+  </appender>
+  <root>
+    <level value=""ALL"" />
+    <appender-ref ref=""ElasticSearchAppender"" />
+  </root>
+</log4net>";
+
+            var repoName = "XmlConfigBasicAuth_" + Guid.NewGuid().ToString("N");
+            var repo = LogManager.CreateRepository(repoName);
+            try
+            {
+                using var stream = new MemoryStream(Encoding.UTF8.GetBytes(xml));
+                var messages = XmlConfigurator.Configure(repo, stream).Cast<LogLog>().ToList();
+
+                messages.Where(m => m.Prefix.Contains("ERROR", StringComparison.OrdinalIgnoreCase)).Should().BeEmpty();
+
+                var appender = repo.GetAppenders().OfType<ElasticSearchAppender>().Single();
+                using var request = new HttpRequestMessage(HttpMethod.Post, "http://localhost:9200/_bulk");
+                appender.AuthenticationMethod.Authenticate(request, string.Empty);
+
+                var expected = "Basic " + Convert.ToBase64String(Encoding.UTF8.GetBytes("elastic:secret"));
+                request.Headers.Authorization.Should().NotBeNull();
+                request.Headers.Authorization.ToString().Should().Be(expected);
+            }
+            finally
+            {
+                LogManager.ShutdownRepository(repoName);
+            }
+        }
+
+        [Test]
+        public void XmlConfigurator_WithApiKeyAuthenticationMethod_ConfiguresAppenderWithoutErrors()
+        {
+            const string xml = @"
+<log4net>
+  <appender name=""ElasticSearchAppender"" type=""log4stash.ElasticSearchAppender, log4stash"">
+    <Server>localhost</Server>
+    <Port>9200</Port>
+    <BulkIdleTimeout>-1</BulkIdleTimeout>
+    <AuthenticationMethod>
+      <ApiKey>
+        <ApiKeyBase64>aWQ6YXBpa2V5</ApiKeyBase64>
+      </ApiKey>
+    </AuthenticationMethod>
+  </appender>
+  <root>
+    <level value=""ALL"" />
+    <appender-ref ref=""ElasticSearchAppender"" />
+  </root>
+</log4net>";
+
+            var repoName = "XmlConfigApiKeyAuth_" + Guid.NewGuid().ToString("N");
+            var repo = LogManager.CreateRepository(repoName);
+            try
+            {
+                using var stream = new MemoryStream(Encoding.UTF8.GetBytes(xml));
+                var messages = XmlConfigurator.Configure(repo, stream).Cast<LogLog>().ToList();
+
+                messages.Where(m => m.Prefix.Contains("ERROR", StringComparison.OrdinalIgnoreCase)).Should().BeEmpty();
+
+                var appender = repo.GetAppenders().OfType<ElasticSearchAppender>().Single();
+                using var request = new HttpRequestMessage(HttpMethod.Post, "http://localhost:9200/_bulk");
+                appender.AuthenticationMethod.Authenticate(request, string.Empty);
+
+                request.Headers.Authorization.Should().NotBeNull();
+                request.Headers.Authorization.ToString().Should().Be("ApiKey aWQ6YXBpa2V5");
+            }
+            finally
+            {
+                LogManager.ShutdownRepository(repoName);
+            }
+        }
+
+        [Test]
+        public void XmlConfigurator_WithAwsAuthenticationMethod_ConfiguresAppenderWithoutErrors()
+        {
+            const string xml = @"
+<log4net>
+  <appender name=""ElasticSearchAppender"" type=""log4stash.ElasticSearchAppender, log4stash"">
+    <Server>search-test.us-east-1.es.amazonaws.com</Server>
+    <Port>443</Port>
+    <Ssl>true</Ssl>
+    <BulkIdleTimeout>-1</BulkIdleTimeout>
+    <AuthenticationMethod>
+      <Aws>
+        <Aws4SignerAccessKey>AKIAIOSFODNN7EXAMPLE</Aws4SignerAccessKey>
+        <Aws4SignerSecretKey>wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY</Aws4SignerSecretKey>
+        <Aws4SignerRegion>us-east-1</Aws4SignerRegion>
+      </Aws>
+    </AuthenticationMethod>
+  </appender>
+  <root>
+    <level value=""ALL"" />
+    <appender-ref ref=""ElasticSearchAppender"" />
+  </root>
+</log4net>";
+
+            var repoName = "XmlConfigAwsAuth_" + Guid.NewGuid().ToString("N");
+            var repo = LogManager.CreateRepository(repoName);
+            try
+            {
+                using var stream = new MemoryStream(Encoding.UTF8.GetBytes(xml));
+                var messages = XmlConfigurator.Configure(repo, stream).Cast<LogLog>().ToList();
+
+                messages.Where(m => m.Prefix.Contains("ERROR", StringComparison.OrdinalIgnoreCase)).Should().BeEmpty();
+
+                var appender = repo.GetAppenders().OfType<ElasticSearchAppender>().Single();
+                using var request = new HttpRequestMessage(HttpMethod.Post, "https://search-test.us-east-1.es.amazonaws.com/_bulk");
+                appender.AuthenticationMethod.Authenticate(request, "{}\n");
+
+                GetHeaderValue(request, "Authorization").Should().StartWith("AWS4-HMAC-SHA256 ");
+            }
+            finally
+            {
+                LogManager.ShutdownRepository(repoName);
+            }
         }
     }
 }
