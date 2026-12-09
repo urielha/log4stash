@@ -30,6 +30,7 @@ redirect_from: "/breaking/"
   * Removed `log4stash.Authentication.RequestData` and `BasicAuthenticationMethod.CreateAuthenticationHeader(RequestData)`.
   * Made internal HTTP pipeline types `internal`: `IRequestFactory`, `IIndexTemplateRequestFactory`, `RequestFactory`, `IResponseValidator`, `ResponseValidator`, and the 9-parameter `WebElasticClient` constructor.
   * Removed `Aws4SignerBase.CanonicalRequestHashAlgorithm` (replaced internally with thread-safe per-call SHA-256 hashing).
+  * Added `int WaitTimeout { get; set; }` to `log4stash.Timing.IIndexingTimer` (custom `IIndexingTimer` implementations must implement `WaitTimeout`).
 
 #### Custom `IAuthenticationMethod` (before / after)
 ```csharp
