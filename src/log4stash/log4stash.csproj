@@ -4,44 +4,52 @@
     <TargetFrameworks>netstandard2.0;net472;net10.0</TargetFrameworks>
     <LangVersion>latest</LangVersion>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
-    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+    <WarningLevel>4</WarningLevel>
+    <PlatformTarget>AnyCPU</PlatformTarget>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+    <EnablePackageValidation>true</EnablePackageValidation>
   </PropertyGroup>
 
   <PropertyGroup>
-    <OutputPath>..\..\bin\lib\</OutputPath>
-    <WarningLevel>4</WarningLevel>
-    <PlatformTarget>AnyCPU</PlatformTarget>
+    <PackageId>log4stash</PackageId>
+    <VersionPrefix>4.0.0</VersionPrefix>
+    <VersionSuffix>preview.1</VersionSuffix>
+    <Authors>urielha</Authors>
+    <Title>log4stash - Elasticsearch log4net appender</Title>
+    <Description>log4stash is a log4net appender for easy logging of exceptions and messages to Elasticsearch indices. You can configure filters to analyze log events before they are sent to Elasticsearch similar to the filters on logstash.</Description>
+    <PackageTags>log;logging;exception;elasticsearch;log4net;appender;logstash;filters</PackageTags>
+    <Copyright>Copyright 2026</Copyright>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageProjectUrl>https://github.com/urielha/log4stash</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/urielha/log4stash</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageIcon>icon.png</PackageIcon>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageReleaseNotes>https://github.com/urielha/log4stash/blob/master/docs/version_notes.md</PackageReleaseNotes>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
   </PropertyGroup>
-	
 
-	<ItemGroup>
+  <ItemGroup>
     <PackageReference Include="log4net" Version="3.6.0" />
     <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
-    <PackageReference Include="ILRepack.MSBuild.Task" Version="2.0.13" PrivateAssets="All" />
-	</ItemGroup>
+  </ItemGroup>
 
-	<ItemGroup>
+  <ItemGroup>
     <Reference Include="System.Net.Http" Condition="'$(TargetFramework)' == 'net472'" />
-	</ItemGroup>
+  </ItemGroup>
 
-	<ItemGroup>
+  <ItemGroup>
+    <None Include="..\..\icon.png" Pack="true" PackagePath="" />
+    <None Include="..\..\README.md" Pack="true" PackagePath="" />
+  </ItemGroup>
+
+  <ItemGroup>
     <InternalsVisibleTo Include="log4stash.UnitTests" />
     <InternalsVisibleTo Include="DynamicProxyGenAssembly2" />
-	</ItemGroup>
-
-	<Target Name="ILRepack" AfterTargets="Build" Condition="'$(Configuration)|$(TargetFramework)' == 'Release|netstandard2.0' Or '$(Configuration)|$(TargetFramework)' == 'Release|net452'">
-		<PropertyGroup>
-			<WorkingDirectory>$(OutputPath)</WorkingDirectory>
-		</PropertyGroup>
-		<ItemGroup>
-			<InputAssemblies Include="Newtonsoft.Json.dll" />
-		</ItemGroup>
-		<ItemGroup>
-			<!-- Dot not internalize any types inside this assembly -->
-			<InternalizeExcludeAssemblies Include="log4stash.dll" />
-		</ItemGroup>
-		<Message Text="MERGING: @(InputAssemblies->'%(Filename)') into $(OutputAssembly)" Importance="High" />
-		<ILRepack OutputType="$(OutputType)" MainAssembly="$(AssemblyName).dll" OutputAssembly="$(OutputPath)\$(AssemblyName).dll" InputAssemblies="@(InputAssemblies)" InternalizeExcludeAssemblies="@(InternalizeExcludeAssemblies)" WorkingDirectory="$(OutputPath)" />
-	</Target>
+  </ItemGroup>
 
 </Project>

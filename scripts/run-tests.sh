@@ -28,6 +28,7 @@ Modes:
                                            Run unit tests, then integration tests against
                                            ES ${ALL_ES_VERSIONS[0]} and ES ${ALL_ES_VERSIONS[1]}.
                                            With --coverage, merges Coverlet coverage across runs.
+  pack                                     Pack NuGet (.nupkg + .snupkg) in Docker and verify contents.
 
 Options:
   --coverage                               Collect Coverlet coverage (json and cobertura).
@@ -167,6 +168,87 @@ run_integration() {
   ACTIVE_PROJECT=""
 }
 
+run_pack() {
+  local project="log4stash-pack"
+  ACTIVE_PROJECT="${project}"
+  ACTIVE_ES_VERSION="${DEFAULT_ES_VERSION}"
+
+  echo "==> Packing log4stash NuGet package in Docker..."
+  ES_VERSION="${DEFAULT_ES_VERSION}" ES_PASSWORD="${ES_PASSWORD}" \
+    docker compose -f "${COMPOSE_FILE}" -p "${project}" \
+    run --rm --no-deps test-runner /bin/bash -euo pipefail -c '
+      cd /tmp
+      rm -rf /tmp/work /tmp/nupkg
+      mkdir -p /tmp/work /tmp/nupkg
+      cp -a --no-preserve=ownership /repo/. /tmp/work/
+      rm -rf /tmp/work/src/*/bin /tmp/work/src/*/obj
+      cd /tmp/work
+      git config --global --add safe.directory /tmp/work
+
+      dotnet pack src/log4stash/log4stash.csproj -c Release -p:ContinuousIntegrationBuild=true -o /tmp/nupkg
+
+      pwsh -NoProfile -Command '\''
+        $ErrorActionPreference = "Stop"
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+
+        $nupkg = Get-ChildItem -Path /tmp/nupkg -Filter "*.nupkg" | Select-Object -First 1
+        $snupkg = Get-ChildItem -Path /tmp/nupkg -Filter "*.snupkg" | Select-Object -First 1
+        if (-not $nupkg) { throw "Missing .nupkg output in /tmp/nupkg" }
+        if (-not $snupkg) { throw "Missing .snupkg output in /tmp/nupkg" }
+
+        $zip = [IO.Compression.ZipFile]::OpenRead($nupkg.FullName)
+        try {
+          $entries = @($zip.Entries.FullName)
+        } finally {
+          $zip.Dispose()
+        }
+
+        Write-Host "Verified $($nupkg.Name) entries:"
+        $entries | Sort-Object | ForEach-Object { Write-Host "  $_" }
+
+        $requiredNupkg = @(
+          "lib/netstandard2.0/log4stash.dll",
+          "lib/netstandard2.0/log4stash.xml",
+          "lib/net472/log4stash.dll",
+          "lib/net472/log4stash.xml",
+          "lib/net10.0/log4stash.dll",
+          "lib/net10.0/log4stash.xml",
+          "icon.png",
+          "README.md"
+        )
+        foreach ($req in $requiredNupkg) {
+          if ($entries -notcontains $req) {
+            throw "Missing required .nupkg entry: $req"
+          }
+        }
+
+        $szip = [IO.Compression.ZipFile]::OpenRead($snupkg.FullName)
+        try {
+          $sentries = @($szip.Entries.FullName)
+        } finally {
+          $szip.Dispose()
+        }
+
+        Write-Host "Verified $($snupkg.Name) entries:"
+        $sentries | Sort-Object | ForEach-Object { Write-Host "  $_" }
+
+        $requiredSnupkg = @(
+          "lib/netstandard2.0/log4stash.pdb",
+          "lib/net472/log4stash.pdb",
+          "lib/net10.0/log4stash.pdb"
+        )
+        foreach ($req in $requiredSnupkg) {
+          if ($sentries -notcontains $req) {
+            throw "Missing required .snupkg entry: $req"
+          }
+        }
+      '\''
+    '
+
+  cleanup_project "${project}" "${DEFAULT_ES_VERSION}"
+  ACTIVE_PROJECT=""
+}
+
 main() {
   if [[ $# -lt 1 ]]; then
     usage
@@ -241,6 +323,9 @@ main() {
       for ver in "${ALL_ES_VERSIONS[@]}"; do
         run_integration "${ver}" "${coverage}" "${coverage}"
       done
+      ;;
+    pack)
+      run_pack
       ;;
     -h|--help)
       usage
