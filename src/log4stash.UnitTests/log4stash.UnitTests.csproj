@@ -10,8 +10,6 @@
     <PackageReference Include="coverlet.msbuild" Version="10.1.1" PrivateAssets="all" />
     <!-- Apache-2.0; v8+ is commercially licensed, do not bump to 8.x -->
     <PackageReference Include="FluentAssertions" Version="7.2.2" />
-    <PackageReference Include="log4net" Version="2.0.17" />
-    <PackageReference Include="Newtonsoft.Json" Version="13.0.2" />
     <PackageReference Include="NSubstitute" Version="6.2.0" />
     <PackageReference Include="NUnit" Version="4.6.1" />
     <PackageReference Include="NUnit.Analyzers" Version="4.12.0" PrivateAssets="all" />
