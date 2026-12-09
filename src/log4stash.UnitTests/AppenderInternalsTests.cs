@@ -96,6 +96,34 @@ namespace log4stash.UnitTests
         }
 
         [Test]
+        public void IndexingTimer_Dispose_IsIdempotent()
+        {
+            var timer = new IndexingTimer(Timeout.Infinite) { WaitTimeout = 1000 };
+
+            Action disposeTwice = () =>
+            {
+                timer.Dispose();
+                timer.Dispose();
+            };
+
+            disposeTwice.Should().NotThrow();
+        }
+
+        [TestCase(-100)]
+        [TestCase(-2)]
+        [TestCase(Timeout.Infinite)]
+        [TestCase(0)]
+        [TestCase(1000)]
+        public void IndexingTimer_Dispose_HandlesWaitTimeoutValuesSafely(int waitTimeout)
+        {
+            var timer = new IndexingTimer(Timeout.Infinite) { WaitTimeout = waitTimeout };
+
+            Action dispose = () => timer.Dispose();
+
+            dispose.Should().NotThrow();
+        }
+
+        [Test]
         public void BasicFileAccessor_ExistsAndReadAllText_WorkWithRealFile()
         {
             var accessor = new BasicFileAccessor();

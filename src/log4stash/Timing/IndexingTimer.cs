@@ -6,6 +6,7 @@ namespace log4stash.Timing
     public class IndexingTimer : IIndexingTimer
     {
         private readonly Timer _timer;
+        private int _disposed;
 
         public event EventHandler Elapsed;
         public int WaitTimeout { get; set; }
@@ -31,9 +32,23 @@ namespace log4stash.Timing
 
         public void Dispose()
         {
-            WaitHandle notifyObj = new AutoResetEvent(false);
-            _timer.Dispose(notifyObj);
-            notifyObj.WaitOne(WaitTimeout);
+            if (Interlocked.Exchange(ref _disposed, 1) != 0)
+            {
+                return;
+            }
+
+            var waitTimeout = WaitTimeout < Timeout.Infinite ? 0 : WaitTimeout;
+            var notifyObj = new AutoResetEvent(false);
+            if (!_timer.Dispose(notifyObj))
+            {
+                notifyObj.Dispose();
+                return;
+            }
+
+            if (notifyObj.WaitOne(waitTimeout))
+            {
+                notifyObj.Dispose();
+            }
         }
     }
 }
