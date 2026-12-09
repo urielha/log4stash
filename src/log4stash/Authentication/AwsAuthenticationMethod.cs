@@ -1,15 +1,13 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.Linq;
+using System.Net.Http;
 using System.Text;
 using log4stash.Authentication.Aws;
 using log4stash.ErrorHandling;
-using RestSharp;
-using RestSharp.Authenticators;
 
 namespace log4stash.Authentication
 {
-    public class AwsAuthenticationMethod : IAuthenticator
+    public class AwsAuthenticationMethod : IAuthenticationMethod
     {
         public string Aws4SignerSecretKey { get; set; }
 
@@ -19,22 +17,21 @@ namespace log4stash.Authentication
 
         public IExternalEventWriter EventWriter { private get; set; }
 
-        public void Authenticate(IRestClient client, IRestRequest request)
+        public void Authenticate(HttpRequestMessage request, string body)
         {
-            var body = request.Parameters.First(p => p.Type == ParameterType.RequestBody).Value.ToString();
-            var contentHash = Aws4SignerBase.ComputeSha256Hash(Encoding.UTF8.GetBytes(body));
+            var contentHash = Aws4SignerBase.ComputeSha256Hash(Encoding.UTF8.GetBytes(body ?? string.Empty));
             var contentHashString = Aws4SignerBase.ToHexString(contentHash, true);
 
             var headers = new Dictionary<string, string>
             {
                 {Aws4SignerBase.X_Amz_Content_SHA256, contentHashString},
-                {"content-type", "application/json"}
+                {"content-type", WebElasticClient.JsonContentType}
             };
 
             var signer = new Aws4SignerForAuthorizationHeader(EventWriter)
             {
-                EndpointUri = new Uri(client.BaseUrl + request.Resource),
-                HttpMethod = request.Method.ToString(),
+                EndpointUri = request.RequestUri,
+                HttpMethod = request.Method.Method,
                 Service = "es",
                 Region = Aws4SignerRegion
             };
@@ -45,19 +42,17 @@ namespace log4stash.Authentication
                 Aws4SignerAccessKey,
                 Aws4SignerSecretKey);
 
-            foreach (var header in headers.Keys)
+            foreach (var header in headers)
             {
-                if (header.Equals("host", StringComparison.OrdinalIgnoreCase))
+                if (header.Key.Equals("host", StringComparison.OrdinalIgnoreCase)
+                    || header.Key.Equals("content-length", StringComparison.OrdinalIgnoreCase)
+                    || header.Key.Equals("content-type", StringComparison.OrdinalIgnoreCase))
                     continue;
 
-                if (header.Equals("content-length", StringComparison.OrdinalIgnoreCase))
-                    request.AddHeader("content-length", long.Parse(headers[header]).ToString());
-                else if (header.Equals("content-type", StringComparison.OrdinalIgnoreCase))
-                    request.AddHeader("content-type", headers[header]);
-                else
-                    request.AddHeader(header, headers[header]);
+                request.Headers.TryAddWithoutValidation(header.Key, header.Value);
             }
-            request.AddHeader("Authorization", authorizationHeaderValue);
+
+            request.Headers.TryAddWithoutValidation("Authorization", authorizationHeaderValue);
         }
     }
 }

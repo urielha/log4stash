@@ -53,9 +53,17 @@ namespace log4stash.Authentication.Aws
                       string awsAccessKey,
                       string awsSecretKey)
         {
-            // first get the date and time for the subsequent request, and convert to ISO 8601 format
-            // for use in signature generation
-            var requestDateTime = DateTime.UtcNow;
+            return ComputeSignature(headers, queryParameters, bodyHash, awsAccessKey, awsSecretKey, DateTime.UtcNow);
+        }
+
+        internal string ComputeSignature(IDictionary<string, string> headers,
+                      string queryParameters,
+                      string bodyHash,
+                      string awsAccessKey,
+                      string awsSecretKey,
+                      DateTime requestDateTime)
+        {
+            // convert request timestamp to ISO 8601 format for use in signature generation
             var dateTimeStamp = requestDateTime.ToString(Iso8601BasicFormat, CultureInfo.InvariantCulture);
 
             // update the headers with required 'x-amz-date' and 'host' values

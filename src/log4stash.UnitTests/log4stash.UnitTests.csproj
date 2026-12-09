@@ -15,7 +15,6 @@
     <PackageReference Include="NUnit.Analyzers" Version="4.12.0" PrivateAssets="all" />
     <PackageReference Include="NUnit3TestAdapter" Version="6.4.0" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
-    <PackageReference Include="RestSharp" Version="106.12.0" />
   </ItemGroup>
 
   <ItemGroup>

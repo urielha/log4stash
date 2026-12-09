@@ -432,6 +432,51 @@ namespace log4stash.UnitTests
         }
 
         [Test]
+        public void ON_CLOSE_FORCES_SYNC_FLUSH_EVEN_WHEN_INDEX_ASYNC_IS_TRUE()
+        {
+            var appender = new ElasticSearchAppender(_elasticClientFactory, "index", "type", _timer,
+                _tolerateCallsFactory,
+                _bulk, _logEventConverterFactory, _elasticFilters, _fileAccessor, _eventWriter)
+            {
+                IndexAsync = true
+            };
+            var bulk = new List<InnerBulkOperation> { new InnerBulkOperation() };
+            _bulk.ResetBulk().Returns(bulk);
+            appender.ActivateOptions();
+
+            appender.Close();
+
+            Received.InOrder(() =>
+            {
+                _timer.Dispose();
+                _bulk.ResetBulk();
+                _elasticClient.IndexBulk(bulk);
+                _elasticClient.Dispose();
+            });
+            _elasticClient.DidNotReceiveWithAnyArgs().IndexBulkAsync(null);
+        }
+
+        [Test]
+        public void ACTIVATE_OPTIONS_DISPOSES_PREVIOUS_CLIENT()
+        {
+            var firstClient = Substitute.For<IElasticsearchClient>();
+            var secondClient = Substitute.For<IElasticsearchClient>();
+            _elasticClientFactory.CreateClient(null, 0, false, false, _eventWriter, null)
+                .ReturnsForAnyArgs(firstClient, secondClient);
+
+            var appender = new ElasticSearchAppender(_elasticClientFactory, "index", "type", _timer,
+                _tolerateCallsFactory,
+                _bulk, _logEventConverterFactory, _elasticFilters, _fileAccessor, _eventWriter);
+
+            appender.ActivateOptions();
+            firstClient.DidNotReceive().Dispose();
+
+            appender.ActivateOptions();
+            firstClient.Received(1).Dispose();
+            secondClient.DidNotReceive().Dispose();
+        }
+
+        [Test]
         public void TEMPLATE_WITH_USE_INDEX_TEMPLATE_TRUE_CALLS_PUT_INDEX_TEMPLATE_RAW()
         {
             var client = Substitute.For<IElasticsearchClient, IIndexTemplateClient>();

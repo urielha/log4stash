@@ -1,31 +1,35 @@
 ﻿using System;
 using System.Collections.Generic;
+#if NET
+using System.IO;
+#endif
 using System.Linq;
-using System.Net;
+using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Net.Security;
 using System.Security.Cryptography.X509Certificates;
+using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using log4stash.Authentication;
 using log4stash.Configuration;
 using log4stash.ElasticClient;
-using log4stash.ElasticClient.RestSharp;
 using log4stash.ErrorHandling;
-using RestSharp;
-using RestSharp.Authenticators;
 
 namespace log4stash
 {
     public class WebElasticClient : AbstractWebElasticClient
     {
-        private IRestClient RestClient
-        {
-            get { return _restClientByHost[GetServerUrl()]; }
-        }
+        internal const string JsonContentType = "application/json";
 
-        private readonly IDictionary<string, IRestClient> _restClientByHost;
+        private readonly HttpClient _httpClient;
         private readonly IRequestFactory _requestFactory;
         private readonly IResponseValidator _responseValidator;
         private readonly IExternalEventWriter _eventWriter;
+        private int _inFlight;
+        private int _disposed;
+
+        internal TimeSpan HttpTimeout => _httpClient.Timeout;
 
         public WebElasticClient(IServerDataCollection servers, int timeout, IExternalEventWriter eventWriter)
             : this(servers, timeout, false, false, eventWriter, new AuthenticationMethodChooser(eventWriter))
@@ -37,28 +41,76 @@ namespace log4stash
             bool ssl,
             bool allowSelfSignedServerCert,
             IExternalEventWriter eventWriter,
-            IAuthenticator authenticationMethod)
-            : this(servers, timeout, ssl, allowSelfSignedServerCert, authenticationMethod, new RestSharpClientFactory(),
+            IAuthenticationMethod authenticationMethod)
+            : this(servers, timeout, ssl, allowSelfSignedServerCert, authenticationMethod,
+                CreateHandler(ssl, allowSelfSignedServerCert, servers),
                 new RequestFactory(), new ResponseValidator(), eventWriter)
         {
         }
 
-        public WebElasticClient(IServerDataCollection servers, int timeout,
-            bool ssl, bool allowSelfSignedServerCert, IAuthenticator authenticationMethod,
-            IRestClientFactory restClientFactory, IRequestFactory requestFactory,
+        internal WebElasticClient(IServerDataCollection servers, int timeout,
+            bool ssl, bool allowSelfSignedServerCert, IAuthenticationMethod authenticationMethod,
+            HttpMessageHandler handler, IRequestFactory requestFactory,
             IResponseValidator responseValidator, IExternalEventWriter eventWriter)
             : base(servers, timeout, ssl, allowSelfSignedServerCert, authenticationMethod)
         {
             _requestFactory = requestFactory;
             _eventWriter = eventWriter;
             _responseValidator = responseValidator;
-            if (Ssl && AllowSelfSignedServerCert)
+            _httpClient = new HttpClient(handler, disposeHandler: true);
+            _httpClient.DefaultRequestHeaders.ExpectContinue = false;
+            if (timeout > 0)
             {
-                ServicePointManager.ServerCertificateValidationCallback += AcceptSelfSignedServerCertCallback;
+                _httpClient.Timeout = TimeSpan.FromMilliseconds(timeout);
             }
+            else if (timeout == System.Threading.Timeout.Infinite)
+            {
+                _httpClient.Timeout = System.Threading.Timeout.InfiniteTimeSpan;
+            }
+        }
 
-            _restClientByHost = servers.ToDictionary(GetServerUrl,
-                serverData => restClientFactory.Create(GetServerUrl(serverData), timeout, authenticationMethod));
+        internal static HttpMessageHandler CreateHandler(bool ssl, bool allowSelfSignedServerCert, IServerDataCollection servers)
+        {
+#if NET
+            var handler = new SocketsHttpHandler
+            {
+                PooledConnectionLifetime = TimeSpan.FromMinutes(2)
+            };
+            if (ssl && allowSelfSignedServerCert)
+            {
+                handler.SslOptions.RemoteCertificateValidationCallback =
+                    (sender, certificate, chain, sslPolicyErrors) =>
+                        ValidateSelfSignedServerCert(certificate, sslPolicyErrors, servers);
+            }
+            return handler;
+#else
+            var handler = new HttpClientHandler();
+            if (ssl && allowSelfSignedServerCert)
+            {
+                handler.ServerCertificateCustomValidationCallback =
+                    (request, certificate, chain, sslPolicyErrors) =>
+                        ValidateSelfSignedServerCert(certificate, sslPolicyErrors, servers);
+            }
+            return handler;
+#endif
+        }
+
+        internal static bool ValidateSelfSignedServerCert(
+            X509Certificate certificate,
+            SslPolicyErrors sslPolicyErrors,
+            IServerDataCollection servers)
+        {
+            if (sslPolicyErrors == SslPolicyErrors.None)
+                return true;
+
+            var certificate2 = certificate as X509Certificate2;
+            if (certificate2 == null)
+                return false;
+
+            string subjectCn = certificate2.GetNameInfo(X509NameType.DnsName, false);
+            string issuerCn = certificate2.GetNameInfo(X509NameType.DnsName, true);
+            var serverAddresses = servers.Select(s => s.Address);
+            return serverAddresses.Contains(subjectCn) && subjectCn != null && subjectCn.Equals(issuerCn);
         }
 
         public override void PutTemplateRaw(string templateName, string rawBody)
@@ -83,7 +135,7 @@ namespace log4stash
         public override async Task PutTemplateRawAsync(string templateName, string rawBody)
         {
             var request = _requestFactory.CreatePutTemplateRequest(templateName, rawBody);
-            await SafeSendRequestAsync(request);
+            await SafeSendRequestAsync(request).ConfigureAwait(false);
         }
 
         public override void IndexBulk(IEnumerable<InnerBulkOperation> bulk)
@@ -95,52 +147,105 @@ namespace log4stash
         public override async Task IndexBulkAsync(IEnumerable<InnerBulkOperation> bulk)
         {
             var request = _requestFactory.PrepareRequest(bulk);
-            await SafeSendRequestAsync(request);
+            await SafeSendRequestAsync(request).ConfigureAwait(false);
         }
 
-        private void SafeSendRequest(IRestRequest request)
+        private HttpRequestMessage CreateHttpRequestMessage(ElasticRequest request)
         {
-            IRestResponse response;
-            try
-            {
-                response = RestClient.Execute(request);
-            }
-            catch (Exception ex)
-            {
-                ReportRequestError(ex);
-                return;
-            }
+            var requestUri = new Uri(new Uri(GetServerUrl()), request.RelativeUrl.TrimStart('/'));
+            var httpRequest = new HttpRequestMessage(request.Method, requestUri);
+            var content = new ByteArrayContent(Encoding.UTF8.GetBytes(request.Body));
+            content.Headers.ContentType = new MediaTypeHeaderValue(JsonContentType);
+            httpRequest.Content = content;
+            AuthenticationMethod?.Authenticate(httpRequest, request.Body);
+            return httpRequest;
+        }
 
-            try
+        private ElasticResponse Send(ElasticRequest request)
+        {
+#if NET
+            using (var httpRequest = CreateHttpRequestMessage(request))
+            using (var response = _httpClient.Send(httpRequest))
+            using (var stream = response.Content.ReadAsStream())
+            using (var reader = new StreamReader(stream))
             {
-                _responseValidator.ValidateResponse(response);
+                var content = reader.ReadToEnd();
+                return new ElasticResponse(response.StatusCode, content);
             }
-            catch (Exception ex)
+#else
+            return Task.Run(() => SendAsync(request)).GetAwaiter().GetResult();
+#endif
+        }
+
+        private async Task<ElasticResponse> SendAsync(ElasticRequest request)
+        {
+            using (var httpRequest = CreateHttpRequestMessage(request))
+            using (var response = await _httpClient.SendAsync(httpRequest).ConfigureAwait(false))
             {
-                _eventWriter.Error(GetType(), "Got error while reading response from ElasticSearch", ex);
+                var content = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+                return new ElasticResponse(response.StatusCode, content);
             }
         }
 
-        private async Task SafeSendRequestAsync(IRestRequest request)
+        private void SafeSendRequest(ElasticRequest request)
         {
-            IRestResponse response;
+            Interlocked.Increment(ref _inFlight);
             try
             {
-                response = await RestClient.ExecuteTaskAsync(request);
-            }
-            catch (Exception ex)
-            {
-                ReportRequestError(ex);
-                return;
-            }
+                ElasticResponse response;
+                try
+                {
+                    response = Send(request);
+                }
+                catch (Exception ex)
+                {
+                    ReportRequestError(ex);
+                    return;
+                }
 
+                try
+                {
+                    _responseValidator.ValidateResponse(response);
+                }
+                catch (Exception ex)
+                {
+                    _eventWriter.Error(GetType(), "Got error while reading response from ElasticSearch", ex);
+                }
+            }
+            finally
+            {
+                Interlocked.Decrement(ref _inFlight);
+            }
+        }
+
+        private async Task SafeSendRequestAsync(ElasticRequest request)
+        {
+            Interlocked.Increment(ref _inFlight);
             try
             {
-                _responseValidator.ValidateResponse(response);
+                ElasticResponse response;
+                try
+                {
+                    response = await SendAsync(request).ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    ReportRequestError(ex);
+                    return;
+                }
+
+                try
+                {
+                    _responseValidator.ValidateResponse(response);
+                }
+                catch (Exception ex)
+                {
+                    _eventWriter.Error(GetType(), "Got error while reading response from ElasticSearch", ex);
+                }
             }
-            catch (Exception ex)
+            finally
             {
-                _eventWriter.Error(GetType(), "Got error while reading response from ElasticSearch", ex);
+                Interlocked.Decrement(ref _inFlight);
             }
         }
 
@@ -149,31 +254,15 @@ namespace log4stash
             _eventWriter.Error(GetType(), "Invalid request to ElasticSearch", ex);
         }
 
-        private bool AcceptSelfSignedServerCertCallback(
-            object sender,
-            X509Certificate certificate,
-            X509Chain chain,
-            SslPolicyErrors sslPolicyErrors)
-        {
-            var certificate2 = certificate as X509Certificate2;
-            if (certificate2 == null)
-                return false;
-
-            string subjectCn = certificate2.GetNameInfo(X509NameType.DnsName, false);
-            string issuerCn = certificate2.GetNameInfo(X509NameType.DnsName, true);
-            var serverAddresses = Servers.Select(s => s.Address);
-            if (sslPolicyErrors == SslPolicyErrors.None
-                || (serverAddresses.Contains(subjectCn) && subjectCn != null && subjectCn.Equals(issuerCn)))
-            {
-                return true;
-            }
-
-            return false;
-        }
-
         public override void Dispose()
         {
-            ServicePointManager.ServerCertificateValidationCallback -= AcceptSelfSignedServerCertCallback;
+            if (Interlocked.Exchange(ref _disposed, 1) != 0)
+            {
+                return;
+            }
+
+            SpinWait.SpinUntil(() => Volatile.Read(ref _inFlight) == 0, 5000);
+            _httpClient.Dispose();
         }
     }
 }

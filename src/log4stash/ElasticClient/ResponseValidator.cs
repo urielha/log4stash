@@ -1,19 +1,17 @@
 ﻿using System;
-using System.Net;
 using System.Text;
 using Newtonsoft.Json;
-using RestSharp;
 
 namespace log4stash.ElasticClient
 {
-    public class ResponseValidator : IResponseValidator
+    internal class ResponseValidator : IResponseValidator
     {
-        public void ValidateResponse(IRestResponse response)
+        public void ValidateResponse(ElasticResponse response)
         {
             CheckResponse(response);
         }
 
-        private static void CheckResponse(IRestResponse response)
+        private static void CheckResponse(ElasticResponse response)
         {
             var errString = GetResponseErrorIfAny(response);
             if (string.IsNullOrEmpty(errString))
@@ -26,17 +24,11 @@ namespace log4stash.ElasticClient
                     Environment.NewLine, errString));
         }
 
-        private static string GetResponseErrorIfAny(IRestResponse response)
+        private static string GetResponseErrorIfAny(ElasticResponse response)
         {
             if (response == null)
             {
                 return "Got null response";
-            }
-
-            // Handle network transport or framework exception
-            if (response.ErrorException != null)
-            {
-                return response.ErrorException.ToString();
             }
 
             // Handle request errors
@@ -64,6 +56,5 @@ namespace log4stash.ElasticClient
 
             return null;
         }
-        
     }
 }

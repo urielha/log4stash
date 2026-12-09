@@ -1,36 +1,38 @@
 ﻿using System;
+using System.Collections.Generic;
+using System.Net;
+using System.Net.Http;
+using System.Net.Security;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
+using log4stash.Authentication;
 using log4stash.Configuration;
 using log4stash.ElasticClient;
-using log4stash.ElasticClient.RestSharp;
 using log4stash.ErrorHandling;
 using NSubstitute;
-using NSubstitute.ExceptionExtensions;
 using NUnit.Framework;
-using RestSharp;
-using RestSharp.Authenticators;
 
 namespace log4stash.UnitTests
 {
     [TestFixture]
     class WebElasticClientTests
     {
-        private IAuthenticator _authenticator;
-        private IRestClientFactory _clientFactory;
+        private IAuthenticationMethod _authenticator;
         private IRequestFactory _requestFactory;
         private IResponseValidator _responseValidator;
         private IExternalEventWriter _eventWriter;
 
+        private static readonly IServerDataCollection OneServer = new ServerDataCollection
+            { new ServerData { Address = "address", Path = "", Port = 9200 } };
 
-        private static readonly IServerDataCollection OneServer = new ServerDataCollection()
-            {new ServerData {Address = "address", Path = "", Port = 9200}};
-
-        private static readonly IServerDataCollection MultiServers = new ServerDataCollection()
+        private static readonly IServerDataCollection MultiServers = new ServerDataCollection
         {
-            new ServerData {Address = "address1", Path = "", Port = 9201},
-            new ServerData {Address = "address2", Path = "", Port = 9202},
-            new ServerData {Address = "address3", Path = "", Port = 9203}
+            new ServerData { Address = "address1", Path = "", Port = 9201 },
+            new ServerData { Address = "address2", Path = "", Port = 9202 },
+            new ServerData { Address = "address3", Path = "", Port = 9203 }
         };
 
         private static readonly TestCaseData[] ServerTestCases =
@@ -39,327 +41,282 @@ namespace log4stash.UnitTests
             new TestCaseData(MultiServers),
         };
 
+        private static ElasticRequest DefaultBulkRequest() =>
+            new ElasticRequest(HttpMethod.Post, "_bulk", "{}\n");
+
+        private static ElasticRequest DefaultTemplateRequest() =>
+            new ElasticRequest(HttpMethod.Put, "_template/template", "body");
+
         [SetUp]
         public void Setup()
         {
-            _authenticator = Substitute.For<IAuthenticator>();
-            _clientFactory = Substitute.For<IRestClientFactory>();
+            _authenticator = Substitute.For<IAuthenticationMethod>();
             _requestFactory = Substitute.For<IRequestFactory>();
+            _requestFactory.PrepareRequest(Arg.Any<IEnumerable<InnerBulkOperation>>()).Returns(DefaultBulkRequest());
+            _requestFactory.CreatePutTemplateRequest(Arg.Any<string>(), Arg.Any<string>()).Returns(DefaultTemplateRequest());
             _eventWriter = Substitute.For<IExternalEventWriter>();
             _responseValidator = Substitute.For<IResponseValidator>();
         }
 
         [Test]
         [TestCaseSource(nameof(ServerTestCases))]
-        public void SHOULD_CREATE_REST_CLIENT_FOR_EVERY_SERVER_IN_COLLECTION(IServerDataCollection servers)
+        public void SHOULD_SEND_REQUEST_TO_SERVER_IN_COLLECTION(IServerDataCollection servers)
         {
-            //Arrange
             const int timeout = 0;
-
-            //Act
-            var client = new WebElasticClient(servers, timeout, false, false, _authenticator, _clientFactory,
+            var handler = new StubHttpMessageHandler();
+            using var client = new WebElasticClient(servers, timeout, false, false, _authenticator, handler,
                 _requestFactory, _responseValidator, _eventWriter);
 
-            //Assert
-            foreach (var server in servers)
+            client.IndexBulk(null);
+
+            handler.SendCount.Should().Be(1);
+            handler.LastRequest.RequestUri.AbsolutePath.Should().Be("/_bulk");
+            handler.LastRequest.Method.Should().Be(HttpMethod.Post);
+            _authenticator.Received(1).Authenticate(handler.LastRequest, "{}\n");
+        }
+
+        [TestCase("", "http://address:9200/")]
+        [TestCase("/", "http://address:9200/")]
+        [TestCase("es5", "http://address:9200/es5/")]
+        [TestCase("/es5", "http://address:9200/es5/")]
+        [TestCase("/es5/", "http://address:9200/es5/")]
+        public void SERVER_DATA_PATH_IS_NORMALIZED(string path, string expectedUrl)
+        {
+            var servers = new ServerDataCollection
             {
-                _clientFactory.Received().Create("http://" + server.Address + ":" + server.Port + "/", timeout,
-                    _authenticator);
-            }
+                new ServerData { Address = "address", Port = 9200, Path = path }
+            };
+            using var client = new WebElasticClient(servers, 10000, false, false, _authenticator,
+                new StubHttpMessageHandler(), _requestFactory, _responseValidator, _eventWriter);
+
+            client.Url.Should().Be(expectedUrl);
+        }
+
+        [TestCase(5000, 5000)]
+        [TestCase(0, 100000)]
+        [TestCase(-1, -1)]
+        [TestCase(-5, 100000)]
+        public void TIMEOUT_IS_MAPPED_TO_HTTP_CLIENT_TIMEOUT(int configuredTimeoutMs, int expectedTimeoutMs)
+        {
+            var expected = expectedTimeoutMs == Timeout.Infinite
+                ? Timeout.InfiniteTimeSpan
+                : TimeSpan.FromMilliseconds(expectedTimeoutMs);
+
+            using var client = new WebElasticClient(OneServer, configuredTimeoutMs, false, false, _authenticator,
+                new StubHttpMessageHandler(), _requestFactory, _responseValidator, _eventWriter);
+
+            client.HttpTimeout.Should().Be(expected);
         }
 
         [Test]
-        public void EXCEPTION_IN_RESTSHARP_SHOULD_NOT_THROW_IN_CLIENT()
+        public void EXCEPTION_IN_HTTP_HANDLER_SHOULD_NOT_THROW_IN_CLIENT()
         {
-            //Arrange
-            const int timeout = 0;
-            var restClient = Substitute.For<IRestClient>();
-            _clientFactory.Create(null, 0, null).ReturnsForAnyArgs(restClient);
-            var request = Substitute.For<IRestRequest>();
-            _requestFactory.PrepareRequest(null).ReturnsForAnyArgs(request);
-            restClient.Execute(request).ThrowsForAnyArgs(new Exception());
-            var client = new WebElasticClient(OneServer, timeout, false, false, _authenticator, _clientFactory,
+            var handler = new StubHttpMessageHandler((req, ct) => throw new HttpRequestException("network error"));
+            using var client = new WebElasticClient(OneServer, 0, false, false, _authenticator, handler,
                 _requestFactory, _responseValidator, _eventWriter);
 
-            //Act
-            //Assert
+            Action act = () => client.IndexBulk(null);
+
+            act.Should().NotThrow();
+        }
+
+        [Test]
+        public async Task EXCEPTION_IN_HTTP_HANDLER_ASYNC_SHOULD_NOT_THROW_IN_CLIENT()
+        {
+            var handler = new StubHttpMessageHandler((req, ct) => throw new HttpRequestException("network error"));
+            using var client = new WebElasticClient(OneServer, 0, false, false, _authenticator, handler,
+                _requestFactory, _responseValidator, _eventWriter);
+
+            Func<Task> act = () => client.IndexBulkAsync(null);
+
+            await act.Should().NotThrowAsync();
+        }
+
+        [Test]
+        public void EXCEPTION_IN_HTTP_HANDLER_SHOULD_WRITE_ERROR_TO_EVENT_WRITER()
+        {
+            var exception = new HttpRequestException("network error");
+            var handler = new StubHttpMessageHandler((req, ct) => throw exception);
+            using var client = new WebElasticClient(OneServer, 0, false, false, _authenticator, handler,
+                _requestFactory, _responseValidator, _eventWriter);
+
             client.IndexBulk(null);
-        }
 
-        [Test]
-        public async Task EXCEPTION_IN_RESTSHARP_ASYNC_SHOULD_NOT_THROW_IN_CLIENT()
-        {
-            //Arrange
-            const int timeout = 0;
-            var restClient = Substitute.For<IRestClient>();
-            _clientFactory.Create(null, 0, null).ReturnsForAnyArgs(restClient);
-            restClient.ExecuteTaskAsync(null).ThrowsForAnyArgs(new Exception());
-            var client = new WebElasticClient(OneServer, timeout, false, false, _authenticator, _clientFactory,
-                _requestFactory, _responseValidator, _eventWriter);
-
-            //Act
-            //Assert
-            await client.IndexBulkAsync(null);
-        }
-
-        [Test]
-        public void EXCEPTION_IN_RESTSHARP_SHOULD_WRITE_ERROR_TO_EVENT_WRITER()
-        {
-            //Arrange
-            const int timeout = 0;
-            var restClient = Substitute.For<IRestClient>();
-            _clientFactory.Create(null, 0, null).ReturnsForAnyArgs(restClient);
-            var request = Substitute.For<IRestRequest>();
-            _requestFactory.PrepareRequest(null).ReturnsForAnyArgs(request);
-            var exception = new Exception();
-            restClient.Execute(request).ThrowsForAnyArgs(exception);
-            var client = new WebElasticClient(OneServer, timeout, false, false, _authenticator, _clientFactory,
-                _requestFactory, _responseValidator, _eventWriter);
-
-            //Act
-            client.IndexBulk(null);
-
-            //Assert
             _eventWriter.Received().Error(Arg.Any<Type>(), Arg.Any<string>(), exception);
         }
 
         [Test]
-        public async Task EXCEPTION_IN_RESTSHARP_ASYNC_SHOULD_WRITE_ERROR_TO_EVENT_WRITER()
+        public async Task EXCEPTION_IN_HTTP_HANDLER_ASYNC_SHOULD_WRITE_ERROR_TO_EVENT_WRITER()
         {
-            //Arrange
-            const int timeout = 0;
-            var restClient = Substitute.For<IRestClient>();
-            _clientFactory.Create(null, 0, null).ReturnsForAnyArgs(restClient);
-            var request = Substitute.For<IRestRequest>();
-            _requestFactory.PrepareRequest(null).ReturnsForAnyArgs(request);
-            var exception = new Exception();
-            restClient.ExecuteTaskAsync(request).ThrowsForAnyArgs(exception);
-            var client = new WebElasticClient(OneServer, timeout, false, false, _authenticator, _clientFactory,
+            var exception = new HttpRequestException("network error");
+            var handler = new StubHttpMessageHandler((req, ct) => throw exception);
+            using var client = new WebElasticClient(OneServer, 0, false, false, _authenticator, handler,
                 _requestFactory, _responseValidator, _eventWriter);
 
-            //Act
             await client.IndexBulkAsync(null);
 
-            //Assert
             _eventWriter.Received().Error(Arg.Any<Type>(), Arg.Any<string>(), exception);
         }
 
         [Test]
         public void INVALID_INDEX_RESPONSE_SHOULD_NOT_THROW_EXCEPTION_WHEN_NOT_ASYNC()
         {
-            //Arrange
-            const int timeout = 0;
             var exception = new Exception();
             _responseValidator.WhenForAnyArgs(x => x.ValidateResponse(null)).Throw(exception);
-            var client = new WebElasticClient(OneServer, timeout, false, false, _authenticator, _clientFactory,
+            using var client = new WebElasticClient(OneServer, 0, false, false, _authenticator, new StubHttpMessageHandler(),
                 _requestFactory, _responseValidator, _eventWriter);
 
-            //Act
             client.IndexBulk(null);
 
-            //Assert
             _eventWriter.ReceivedWithAnyArgs().Error(null, null, null);
         }
 
         [Test]
         public async Task INVALID_INDEX_RESPONSE_SHOULD_NOT_THROW_EXCEPTION_WHEN_ASYNC()
         {
-            //Arrange
-            const int timeout = 0;
             var exception = new Exception();
             _responseValidator.WhenForAnyArgs(x => x.ValidateResponse(null)).Throw(exception);
-            var client = new WebElasticClient(OneServer, timeout, false, false, _authenticator, _clientFactory,
+            using var client = new WebElasticClient(OneServer, 0, false, false, _authenticator, new StubHttpMessageHandler(),
                 _requestFactory, _responseValidator, _eventWriter);
 
-            //Act
-            //Assert
             await client.IndexBulkAsync(null);
         }
 
         [Test]
         public void INVALID_INDEX_RESPONSE_SHOULD_WRITE_ERROR_TO_EVENT_WRITER_WHEN_NOT_ASYNC()
         {
-            //Arrange
-            const int timeout = 0;
             var exception = new Exception();
             _responseValidator.WhenForAnyArgs(x => x.ValidateResponse(null)).Throw(exception);
-            var client = new WebElasticClient(OneServer, timeout, false, false, _authenticator, _clientFactory,
+            using var client = new WebElasticClient(OneServer, 0, false, false, _authenticator, new StubHttpMessageHandler(),
                 _requestFactory, _responseValidator, _eventWriter);
 
-            //Act
             client.IndexBulk(null);
 
-            //Assert
             _eventWriter.Received().Error(Arg.Any<Type>(), Arg.Any<string>(), exception);
         }
 
         [Test]
         public async Task INVALID_INDEX_RESPONSE_SHOULD_WRITE_ERROR_TO_EVENT_WRITER_WHEN_ASYNC()
         {
-            //Arrange
-            const int timeout = 0;
-            var request = Substitute.For<IRestRequest>();
-            _requestFactory.PrepareRequest(null).ReturnsForAnyArgs(request);
             var exception = new Exception();
             _responseValidator.WhenForAnyArgs(x => x.ValidateResponse(null)).Throw(exception);
-            var client = new WebElasticClient(OneServer, timeout, false, false, _authenticator, _clientFactory,
+            using var client = new WebElasticClient(OneServer, 0, false, false, _authenticator, new StubHttpMessageHandler(),
                 _requestFactory, _responseValidator, _eventWriter);
 
-            //Act
             await client.IndexBulkAsync(null);
 
-            //Assert
             _eventWriter.Received().Error(Arg.Any<Type>(), Arg.Any<string>(), exception);
         }
 
         [Test]
         public void INVALID_PUT_TEMPLATE_RESPONSE_SHOULD_NOT_THROW_EXCEPTION_WHEN_NOT_ASYNC()
         {
-            //Arrange
-            const int timeout = 0;
             var exception = new Exception();
             _responseValidator.WhenForAnyArgs(x => x.ValidateResponse(null)).Throw(exception);
-            var client = new WebElasticClient(OneServer, timeout, false, false, _authenticator, _clientFactory,
+            using var client = new WebElasticClient(OneServer, 0, false, false, _authenticator, new StubHttpMessageHandler(),
                 _requestFactory, _responseValidator, _eventWriter);
 
-            //Act
-            //Assert
             client.PutTemplateRaw("template", "body");
         }
+
         [Test]
         public async Task INVALID_PUT_TEMPLATE_RESPONSE_SHOULD_NOT_THROW_EXCEPTION_WHEN_ASYNC()
         {
-            //Arrange
-            const int timeout = 0;
             var exception = new Exception();
             _responseValidator.WhenForAnyArgs(x => x.ValidateResponse(null)).Throw(exception);
-            var client = new WebElasticClient(OneServer, timeout, false, false, _authenticator, _clientFactory,
+            using var client = new WebElasticClient(OneServer, 0, false, false, _authenticator, new StubHttpMessageHandler(),
                 _requestFactory, _responseValidator, _eventWriter);
 
-            //Act
-            //Assert
             await client.PutTemplateRawAsync("template", "body");
         }
 
         [Test]
         public void INVALID_PUT_TEMPLATE_RESPONSE_SHOULD_WRITE_ERROR_TO_EVENT_WRITER_WHEN_NOT_ASYNC()
         {
-            //Arrange
-            const int timeout = 0;
             var exception = new Exception();
             _responseValidator.WhenForAnyArgs(x => x.ValidateResponse(null)).Throw(exception);
-            var client = new WebElasticClient(OneServer, timeout, false, false, _authenticator, _clientFactory,
+            using var client = new WebElasticClient(OneServer, 0, false, false, _authenticator, new StubHttpMessageHandler(),
                 _requestFactory, _responseValidator, _eventWriter);
 
-            //Act
             client.PutTemplateRaw("template", "body");
 
-            //Assert
             _eventWriter.Received().Error(Arg.Any<Type>(), Arg.Any<string>(), exception);
         }
 
         [Test]
         public async Task INVALID_PUT_TEMPLATE_RESPONSE_SHOULD_WRITE_ERROR_TO_EVENT_WRITER_WHEN_ASYNC()
         {
-            //Arrange
-            const int timeout = 0;
-            var request = Substitute.For<IRestRequest>();
-            _requestFactory.PrepareRequest(null).ReturnsForAnyArgs(request);
             var exception = new Exception();
             _responseValidator.WhenForAnyArgs(x => x.ValidateResponse(null)).Throw(exception);
-            var client = new WebElasticClient(OneServer, timeout, false, false, _authenticator, _clientFactory,
+            using var client = new WebElasticClient(OneServer, 0, false, false, _authenticator, new StubHttpMessageHandler(),
                 _requestFactory, _responseValidator, _eventWriter);
 
-            //Act
             await client.PutTemplateRawAsync("template", "body");
 
-            //Assert
             _eventWriter.Received().Error(Arg.Any<Type>(), Arg.Any<string>(), exception);
         }
 
         [Test]
         public async Task VALID_PUT_TEMPLATE_RESPONSE_SHOULD_NOT_WRITE_ERROR_TO_EVENT_WRITER_WHEN_ASYNC()
         {
-            //Arrange
-            const int timeout = 0;
-            var request = Substitute.For<IRestRequest>();
-            _requestFactory.PrepareRequest(null).ReturnsForAnyArgs(request);
-            var client = new WebElasticClient(OneServer, timeout, false, false, _authenticator, _clientFactory,
+            using var client = new WebElasticClient(OneServer, 0, false, false, _authenticator, new StubHttpMessageHandler(),
                 _requestFactory, _responseValidator, _eventWriter);
 
-            //Act
             await client.PutTemplateRawAsync("template", "body");
 
-            //Assert
             _eventWriter.DidNotReceiveWithAnyArgs().Error(null, null, null);
         }
 
         [Test]
         public void VALID_PUT_TEMPLATE_RESPONSE_SHOULD_NOT_WRITE_ERROR_TO_EVENT_WRITER_WHEN_NOT_ASYNC()
         {
-            //Arrange
-            const int timeout = 0;
-            var request = Substitute.For<IRestRequest>();
-            _requestFactory.PrepareRequest(null).ReturnsForAnyArgs(request);
-            var client = new WebElasticClient(OneServer, timeout, false, false, _authenticator, _clientFactory,
+            using var client = new WebElasticClient(OneServer, 0, false, false, _authenticator, new StubHttpMessageHandler(),
                 _requestFactory, _responseValidator, _eventWriter);
 
-            //Act
             client.PutTemplateRaw("template", "body");
 
-            //Assert
             _eventWriter.DidNotReceiveWithAnyArgs().Error(null, null, null);
         }
 
         [Test]
         public void VALID_INDEX_RESPONSE_SHOULD_NOT_WRITE_ERROR_TO_EVENT_WRITER_WHEN_NOT_ASYNC()
         {
-            //Arrange
-            const int timeout = 0;
-            var client = new WebElasticClient(OneServer, timeout, false, false, _authenticator, _clientFactory,
+            using var client = new WebElasticClient(OneServer, 0, false, false, _authenticator, new StubHttpMessageHandler(),
                 _requestFactory, _responseValidator, _eventWriter);
 
-            //Act
             client.IndexBulk(null);
 
-            //Assert
             _eventWriter.DidNotReceiveWithAnyArgs().Error(null, null, null);
         }
 
         [Test]
         public async Task VALID_INDEX_RESPONSE_SHOULD_NOT_WRITE_ERROR_TO_EVENT_WRITER_WHEN_ASYNC()
         {
-            //Arrange
-            const int timeout = 0;
-            var request = Substitute.For<IRestRequest>();
-            _requestFactory.PrepareRequest(null).ReturnsForAnyArgs(request);
-            var client = new WebElasticClient(OneServer, timeout, false, false, _authenticator, _clientFactory,
+            using var client = new WebElasticClient(OneServer, 0, false, false, _authenticator, new StubHttpMessageHandler(),
                 _requestFactory, _responseValidator, _eventWriter);
 
-            //Act
             await client.IndexBulkAsync(null);
 
-            //Assert
             _eventWriter.DidNotReceiveWithAnyArgs().Error(null, null, null);
         }
 
         [Test]
         public void PUT_INDEX_TEMPLATE_RAW_FORWARDS_TO_INDEX_TEMPLATE_REQUEST_FACTORY()
         {
-            var restClient = Substitute.For<IRestClient>();
-            _clientFactory.Create(null, 0, null).ReturnsForAnyArgs(restClient);
+            var handler = new StubHttpMessageHandler();
             var factory = Substitute.For<IRequestFactory, IIndexTemplateRequestFactory>();
             var indexTemplateFactory = (IIndexTemplateRequestFactory)factory;
-            var request = Substitute.For<IRestRequest>();
+            var request = new ElasticRequest(HttpMethod.Put, "_index_template/tpl", "body");
             indexTemplateFactory.CreatePutIndexTemplateRequest("tpl", "body").Returns(request);
-            var client = new WebElasticClient(OneServer, 1000, false, false, _authenticator, _clientFactory,
+            using var client = new WebElasticClient(OneServer, 1000, false, false, _authenticator, handler,
                 factory, _responseValidator, _eventWriter);
 
             client.PutIndexTemplateRaw("tpl", "body");
 
             indexTemplateFactory.Received(1).CreatePutIndexTemplateRequest("tpl", "body");
             factory.DidNotReceiveWithAnyArgs().CreatePutTemplateRequest(null, null);
-            restClient.Received(1).Execute(request);
+            handler.SendCount.Should().Be(1);
+            handler.LastRequest.RequestUri.AbsolutePath.Should().Be("/_index_template/tpl");
             _eventWriter.DidNotReceiveWithAnyArgs().Error(null, null);
             _eventWriter.DidNotReceiveWithAnyArgs().Error(null, null, null);
         }
@@ -367,28 +324,107 @@ namespace log4stash.UnitTests
         [Test]
         public void PUT_INDEX_TEMPLATE_RAW_LOGS_ERROR_WHEN_REQUEST_FACTORY_DOES_NOT_IMPLEMENT_INDEX_TEMPLATE_FACTORY()
         {
-            var restClient = Substitute.For<IRestClient>();
-            _clientFactory.Create(null, 0, null).ReturnsForAnyArgs(restClient);
-            var client = new WebElasticClient(OneServer, 1000, false, false, _authenticator, _clientFactory,
+            var handler = new StubHttpMessageHandler();
+            using var client = new WebElasticClient(OneServer, 1000, false, false, _authenticator, handler,
                 _requestFactory, _responseValidator, _eventWriter);
 
             client.PutIndexTemplateRaw("tpl", "body");
 
             _eventWriter.Received(1).Error(typeof(WebElasticClient), Arg.Any<string>());
             _requestFactory.DidNotReceiveWithAnyArgs().CreatePutTemplateRequest(null, null);
-            restClient.DidNotReceiveWithAnyArgs().Execute(null);
+            handler.SendCount.Should().Be(0);
         }
 
         [TestCase(false, false)]
         [TestCase(true, true)]
-        public void DISPOSE_DOES_NOT_THROW(bool ssl, bool allowSelfSigned)
+        public void DISPOSE_DOES_NOT_THROW_AND_IS_IDEMPOTENT(bool ssl, bool allowSelfSigned)
         {
-            var client = new WebElasticClient(OneServer, 1000, ssl, allowSelfSigned, _authenticator, _clientFactory,
-                _requestFactory, _responseValidator, _eventWriter);
+            var client = new WebElasticClient(OneServer, 1000, ssl, allowSelfSigned, _authenticator,
+                new StubHttpMessageHandler(), _requestFactory, _responseValidator, _eventWriter);
 
-            Action act = () => client.Dispose();
+            Action act = () =>
+            {
+                client.Dispose();
+                client.Dispose();
+            };
 
             act.Should().NotThrow();
+        }
+
+        [Test]
+        public async Task DISPOSE_WAITS_FOR_IN_FLIGHT_ASYNC_REQUEST_BEFORE_DISPOSING_HTTP_CLIENT()
+        {
+            var handlerEntered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var releaseResponse = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            var handler = new StubHttpMessageHandler(async (req, ct) =>
+            {
+                handlerEntered.TrySetResult(true);
+                return await releaseResponse.Task.ConfigureAwait(false);
+            });
+
+            var client = new WebElasticClient(OneServer, 10000, false, false, _authenticator, handler,
+                _requestFactory, _responseValidator, _eventWriter);
+
+            var sendTask = client.IndexBulkAsync(null);
+            await handlerEntered.Task;
+
+            var disposeTask = Task.Run(() => client.Dispose());
+            disposeTask.IsCompleted.Should().BeFalse();
+
+            releaseResponse.TrySetResult(StubHttpMessageHandler.CreateResponse(HttpStatusCode.OK, "{\"errors\":false}"));
+
+            await Task.WhenAll(sendTask, disposeTask);
+
+            _responseValidator.Received(1).ValidateResponse(Arg.Is<ElasticResponse>(r => r.StatusCode == HttpStatusCode.OK));
+            _eventWriter.DidNotReceiveWithAnyArgs().Error(null, null, null);
+        }
+
+        [Test]
+        public async Task POST_DISPOSE_SEND_DOES_NOT_THROW_AND_LOGS_ERROR()
+        {
+            var client = new WebElasticClient(OneServer, 10000, false, false, _authenticator,
+                new StubHttpMessageHandler(), _requestFactory, _responseValidator, _eventWriter);
+            client.Dispose();
+
+            Action syncAct = () => client.IndexBulk(null);
+            syncAct.Should().NotThrow();
+            _eventWriter.Received(1).Error(typeof(WebElasticClient), "Invalid request to ElasticSearch", Arg.Any<ObjectDisposedException>());
+
+            Func<Task> asyncAct = () => client.IndexBulkAsync(null);
+            await asyncAct.Should().NotThrowAsync();
+            _eventWriter.Received(2).Error(typeof(WebElasticClient), "Invalid request to ElasticSearch", Arg.Any<ObjectDisposedException>());
+        }
+
+        [Test]
+        public void VALIDATE_SELF_SIGNED_SERVER_CERT_RETURNS_TRUE_WHEN_NO_SSL_POLICY_ERRORS()
+        {
+            WebElasticClient.ValidateSelfSignedServerCert(null, SslPolicyErrors.None, OneServer)
+                .Should().BeTrue();
+        }
+
+        [Test]
+        public void VALIDATE_SELF_SIGNED_SERVER_CERT_MATCHES_SELF_SIGNED_CERT_FOR_CONFIGURED_SERVER()
+        {
+            using var matchingCert = CreateSelfSignedCert("address");
+            using var mismatchCert = CreateSelfSignedCert("other-host");
+
+            WebElasticClient.ValidateSelfSignedServerCert(matchingCert, SslPolicyErrors.RemoteCertificateChainErrors, OneServer)
+                .Should().BeTrue();
+            WebElasticClient.ValidateSelfSignedServerCert(mismatchCert, SslPolicyErrors.RemoteCertificateChainErrors, OneServer)
+                .Should().BeFalse();
+            WebElasticClient.ValidateSelfSignedServerCert(null, SslPolicyErrors.RemoteCertificateChainErrors, OneServer)
+                .Should().BeFalse();
+        }
+
+        private static X509Certificate2 CreateSelfSignedCert(string commonName)
+        {
+            using var rsa = RSA.Create(2048);
+            var req = new CertificateRequest($"CN={commonName}", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+            var sanBuilder = new SubjectAlternativeNameBuilder();
+            sanBuilder.AddDnsName(commonName);
+            req.CertificateExtensions.Add(sanBuilder.Build());
+            return req.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
         }
     }
 }

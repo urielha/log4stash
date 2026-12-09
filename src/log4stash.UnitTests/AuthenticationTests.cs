@@ -1,28 +1,31 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text;
 using FluentAssertions;
 using log4stash.Authentication;
 using log4stash.Authentication.Aws;
+using log4stash.Configuration;
+using log4stash.ElasticClient;
 using log4stash.ErrorHandling;
 using NSubstitute;
 using NUnit.Framework;
-using RestSharp;
-using RestSharp.Authenticators;
 
 namespace log4stash.UnitTests
 {
     [TestFixture]
     public class AuthenticationTests
     {
-        private static string GetHeaderValue(IRestRequest request, string headerName)
+        private static string GetHeaderValue(HttpRequestMessage request, string headerName)
         {
-            var header = request.Parameters.FirstOrDefault(p =>
-                p.Type == ParameterType.HttpHeader &&
-                string.Equals(p.Name, headerName, StringComparison.OrdinalIgnoreCase));
-            return header?.Value?.ToString();
+            if (request.Headers.TryGetValues(headerName, out var values))
+            {
+                return string.Join(",", values);
+            }
+
+            return null;
         }
 
         private class TestableAws4Signer : Aws4SignerBase
@@ -39,35 +42,37 @@ namespace log4stash.UnitTests
         }
 
         [Test]
-        public void BasicAuthenticationMethod_Authenticate_SetsAsciiBase64AuthorizationHeader()
+        public void BasicAuthenticationMethod_Authenticate_SetsUtf8Base64AuthorizationHeader()
         {
             var method = new BasicAuthenticationMethod
             {
                 Username = "elastic",
                 Password = "secret"
             };
-            var client = Substitute.For<IRestClient>();
-            var request = new RestRequest("_bulk", Method.POST);
-            var expected = "Basic " + Convert.ToBase64String(Encoding.ASCII.GetBytes("elastic:secret"));
+            using var request = new HttpRequestMessage(HttpMethod.Post, "https://es.example.com/_bulk");
+            var expected = "Basic " + Convert.ToBase64String(Encoding.UTF8.GetBytes("elastic:secret"));
 
-            method.Authenticate(client, request);
+            method.Authenticate(request, string.Empty);
 
-            GetHeaderValue(request, "Authorization").Should().Be(expected);
+            request.Headers.Authorization.Should().NotBeNull();
+            request.Headers.Authorization.ToString().Should().Be(expected);
         }
 
         [Test]
-        public void BasicAuthenticationMethod_CreateAuthenticationHeader_MatchesAuthenticateHeader()
+        public void BasicAuthenticationMethod_Authenticate_EncodesNonAsciiCredentialsAsUtf8()
         {
             var method = new BasicAuthenticationMethod
             {
-                Username = "user",
-                Password = "p@ss:word"
+                Username = "us\u00e9r",
+                Password = "p\u00e4ss:w\u00f6rd"
             };
-            var expected = "Basic " + Convert.ToBase64String(Encoding.ASCII.GetBytes("user:p@ss:word"));
+            using var request = new HttpRequestMessage(HttpMethod.Post, "https://es.example.com/_bulk");
+            var expected = "Basic " + Convert.ToBase64String(Encoding.UTF8.GetBytes("us\u00e9r:p\u00e4ss:w\u00f6rd"));
 
-            var headerValue = method.CreateAuthenticationHeader(new RequestData());
+            method.Authenticate(request, string.Empty);
 
-            headerValue.Should().Be(expected);
+            request.Headers.Authorization.Should().NotBeNull();
+            request.Headers.Authorization.ToString().Should().Be(expected);
         }
 
         [Test]
@@ -79,12 +84,27 @@ namespace log4stash.UnitTests
                 Id = "ignored-id",
                 ApiKey = "ignored-key"
             };
-            var client = Substitute.For<IRestClient>();
-            var request = new RestRequest("_bulk", Method.POST);
+            using var request = new HttpRequestMessage(HttpMethod.Post, "https://es.example.com/_bulk");
 
-            method.Authenticate(client, request);
+            method.Authenticate(request, string.Empty);
 
-            GetHeaderValue(request, "Authorization").Should().Be("ApiKey cHJlLWVuY29kZWQta2V5");
+            request.Headers.Authorization.Should().NotBeNull();
+            request.Headers.Authorization.ToString().Should().Be("ApiKey cHJlLWVuY29kZWQta2V5");
+        }
+
+        [Test]
+        public void ApiKeyAuthenticationMethod_TrimsWhitespaceFromApiKeyBase64()
+        {
+            var method = new ApiKeyAuthenticationMethod
+            {
+                ApiKeyBase64 = "  cHJlLWVuY29kZWQta2V5 \r\n"
+            };
+            using var request = new HttpRequestMessage(HttpMethod.Post, "https://es.example.com/_bulk");
+
+            method.Authenticate(request, string.Empty);
+
+            request.Headers.Authorization.Should().NotBeNull();
+            request.Headers.Authorization.ToString().Should().Be("ApiKey cHJlLWVuY29kZWQta2V5");
         }
 
         [TestCase(null)]
@@ -98,13 +118,13 @@ namespace log4stash.UnitTests
                 Id = "my-id",
                 ApiKey = "my-k\u00e9y"
             };
-            var client = Substitute.For<IRestClient>();
-            var request = new RestRequest("_bulk", Method.POST);
+            using var request = new HttpRequestMessage(HttpMethod.Post, "https://es.example.com/_bulk");
             var expected = "ApiKey " + Convert.ToBase64String(Encoding.UTF8.GetBytes("my-id:my-k\u00e9y"));
 
-            method.Authenticate(client, request);
+            method.Authenticate(request, string.Empty);
 
-            GetHeaderValue(request, "Authorization").Should().Be(expected);
+            request.Headers.Authorization.Should().NotBeNull();
+            request.Headers.Authorization.ToString().Should().Be(expected);
         }
 
         [Test]
@@ -112,12 +132,11 @@ namespace log4stash.UnitTests
         {
             var eventWriter = Substitute.For<IExternalEventWriter>();
             var chooser = new AuthenticationMethodChooser(eventWriter);
-            var client = Substitute.For<IRestClient>();
-            var request = new RestRequest("_bulk", Method.POST);
+            using var request = new HttpRequestMessage(HttpMethod.Post, "https://es.example.com/_bulk");
 
-            chooser.Authenticate(client, request);
+            chooser.Authenticate(request, string.Empty);
 
-            request.Parameters.Should().BeEmpty();
+            request.Headers.Should().BeEmpty();
         }
 
         [Test]
@@ -125,24 +144,24 @@ namespace log4stash.UnitTests
         {
             var chooser = new AuthenticationMethodChooser(Substitute.For<IExternalEventWriter>());
             chooser.AddBasic(new BasicAuthenticationMethod { Username = "u", Password = "p" });
-            var request = new RestRequest("_bulk", Method.POST);
+            using var request = new HttpRequestMessage(HttpMethod.Post, "https://es.example.com/_bulk");
 
-            chooser.Authenticate(Substitute.For<IRestClient>(), request);
+            chooser.Authenticate(request, string.Empty);
 
-            GetHeaderValue(request, "Authorization").Should().Be(
-                "Basic " + Convert.ToBase64String(Encoding.ASCII.GetBytes("u:p")));
+            request.Headers.Authorization.ToString().Should().Be(
+                "Basic " + Convert.ToBase64String(Encoding.UTF8.GetBytes("u:p")));
         }
 
         [Test]
         public void AuthenticationMethodChooser_AddApiKey_DelegatesToApiKeyMethod()
         {
-            var chooser = new AuthenticationMethodChooser(Substitute.For<IExternalEventWriter>());
+            IAuthenticationMethodChooser chooser = new AuthenticationMethodChooser(Substitute.For<IExternalEventWriter>());
             chooser.AddApiKey(new ApiKeyAuthenticationMethod { ApiKeyBase64 = "YWJj" });
-            var request = new RestRequest("_bulk", Method.POST);
+            using var request = new HttpRequestMessage(HttpMethod.Post, "https://es.example.com/_bulk");
 
-            chooser.Authenticate(Substitute.For<IRestClient>(), request);
+            chooser.Authenticate(request, string.Empty);
 
-            GetHeaderValue(request, "Authorization").Should().Be("ApiKey YWJj");
+            request.Headers.Authorization.ToString().Should().Be("ApiKey YWJj");
         }
 
         [Test]
@@ -157,12 +176,9 @@ namespace log4stash.UnitTests
                 Aws4SignerRegion = "us-east-1"
             });
 
-            var client = Substitute.For<IRestClient>();
-            client.BaseUrl.Returns(new Uri("https://search-domain.us-east-1.es.amazonaws.com"));
-            var request = new RestRequest("_bulk", Method.POST);
-            request.AddParameter("application/json", "{}\n", ParameterType.RequestBody);
+            using var request = new HttpRequestMessage(HttpMethod.Post, "https://search-domain.us-east-1.es.amazonaws.com/_bulk");
 
-            chooser.Authenticate(client, request);
+            chooser.Authenticate(request, "{}\n");
 
             GetHeaderValue(request, "Authorization").Should().StartWith("AWS4-HMAC-SHA256 ");
             eventWriter.Received().Debug(typeof(Aws4SignerForAuthorizationHeader), Arg.Is<string>(s => s.Contains("CanonicalRequest:")));
@@ -172,14 +188,13 @@ namespace log4stash.UnitTests
         public void AuthenticationMethodChooser_AddFilter_DelegatesToCustomAuthenticator()
         {
             var chooser = new AuthenticationMethodChooser(Substitute.For<IExternalEventWriter>());
-            var custom = Substitute.For<IAuthenticator>();
-            var client = Substitute.For<IRestClient>();
-            var request = Substitute.For<IRestRequest>();
+            var custom = Substitute.For<IAuthenticationMethod>();
+            using var request = new HttpRequestMessage(HttpMethod.Post, "https://es.example.com/_bulk");
 
             chooser.AddFilter(custom);
-            chooser.Authenticate(client, request);
+            chooser.Authenticate(request, "payload");
 
-            custom.Received(1).Authenticate(client, request);
+            custom.Received(1).Authenticate(request, "payload");
         }
 
         [Test]
@@ -193,20 +208,17 @@ namespace log4stash.UnitTests
                 Aws4SignerRegion = "eu-west-1",
                 EventWriter = eventWriter
             };
-            var client = Substitute.For<IRestClient>();
-            client.BaseUrl.Returns(new Uri("https://search-test.eu-west-1.es.amazonaws.com"));
             const string body = "{\"index\":{\"_index\":\"logs\"}}\n{\"msg\":\"hello\"}\n";
-            var request = new RestRequest("_bulk", Method.POST);
-            request.AddParameter("application/json", body, ParameterType.RequestBody);
+            using var request = new HttpRequestMessage(HttpMethod.Post, "https://search-test.eu-west-1.es.amazonaws.com/_bulk");
 
             var expectedBodyHash = Aws4SignerBase.ToHexString(
                 SHA256.HashData(Encoding.UTF8.GetBytes(body)),
                 true);
 
-            method.Authenticate(client, request);
+            method.Authenticate(request, body);
 
             GetHeaderValue(request, Aws4SignerBase.X_Amz_Content_SHA256).Should().Be(expectedBodyHash);
-            GetHeaderValue(request, "content-type").Should().Be("application/json");
+            GetHeaderValue(request, "content-type").Should().BeNull();
             GetHeaderValue(request, Aws4SignerBase.X_Amz_Date).Should().MatchRegex(@"^\d{8}T\d{6}Z$");
             GetHeaderValue(request, "host").Should().BeNull();
 
@@ -215,6 +227,102 @@ namespace log4stash.UnitTests
                 @"^AWS4-HMAC-SHA256 Credential=AKIAIOSFODNN7EXAMPLE/\d{8}/eu-west-1/es/aws4_request, " +
                 @"SignedHeaders=content-type;host;x-amz-content-sha256;x-amz-date, " +
                 @"Signature=[0-9a-f]{64}$");
+        }
+
+        [Test]
+        public void AwsAuthenticationMethod_Authenticate_GuardsNullBody()
+        {
+            var method = new AwsAuthenticationMethod
+            {
+                Aws4SignerAccessKey = "AKIAIOSFODNN7EXAMPLE",
+                Aws4SignerSecretKey = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+                Aws4SignerRegion = "us-east-1",
+                EventWriter = Substitute.For<IExternalEventWriter>()
+            };
+            using var request = new HttpRequestMessage(HttpMethod.Post, "https://search-test.us-east-1.es.amazonaws.com/_bulk");
+
+            Action act = () => method.Authenticate(request, null);
+
+            act.Should().NotThrow();
+            GetHeaderValue(request, Aws4SignerBase.X_Amz_Content_SHA256)
+                .Should().Be("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+            GetHeaderValue(request, "Authorization").Should().StartWith("AWS4-HMAC-SHA256 ");
+        }
+
+        [Test]
+        public void Aws4SignerForAuthorizationHeader_ComputeSignature_MatchesKnownAnswerVector()
+        {
+            const string body = "{\"index\":{\"_index\":\"logs\"}}\n{\"msg\":\"hello\"}\n";
+            var bodyHash = Aws4SignerBase.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(body)), true);
+            var headers = new Dictionary<string, string>
+            {
+                { Aws4SignerBase.X_Amz_Content_SHA256, bodyHash },
+                { "content-type", WebElasticClient.JsonContentType }
+            };
+            var signer = new Aws4SignerForAuthorizationHeader(Substitute.For<IExternalEventWriter>())
+            {
+                EndpointUri = new Uri("https://search-test.us-east-1.es.amazonaws.com/_bulk"),
+                HttpMethod = "POST",
+                Service = "es",
+                Region = "us-east-1"
+            };
+            var fixedUtcTime = new DateTime(2026, 1, 15, 12, 30, 0, DateTimeKind.Utc);
+
+            var authorization = signer.ComputeSignature(
+                headers,
+                "",
+                bodyHash,
+                "AKIAIOSFODNN7EXAMPLE",
+                "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+                fixedUtcTime);
+
+            authorization.Should().Be(
+                "AWS4-HMAC-SHA256 " +
+                "Credential=AKIAIOSFODNN7EXAMPLE/20260115/us-east-1/es/aws4_request, " +
+                "SignedHeaders=content-type;host;x-amz-content-sha256;x-amz-date, " +
+                "Signature=c20b997b49840b8ab7da2411c858b013b1ea10154de1704d48a46defba8818ba");
+        }
+
+        [Test]
+        public void WebElasticClient_WithAwsAuth_SendsSignedRequestWithNormalizedPathAndCharsetFreeContentType()
+        {
+            var eventWriter = Substitute.For<IExternalEventWriter>();
+            var awsAuth = new AwsAuthenticationMethod
+            {
+                Aws4SignerAccessKey = "AKIAIOSFODNN7EXAMPLE",
+                Aws4SignerSecretKey = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+                Aws4SignerRegion = "eu-west-1",
+                EventWriter = eventWriter
+            };
+            var servers = new ServerDataCollection
+            {
+                new ServerData { Address = "search-test.eu-west-1.es.amazonaws.com", Port = 443, Path = "/es5/" }
+            };
+            using var handler = new StubHttpMessageHandler();
+            using var client = new WebElasticClient(
+                servers, 10000, ssl: true, allowSelfSignedServerCert: false, awsAuth,
+                handler, new RequestFactory(), new ResponseValidator(), eventWriter);
+
+            var bulk = new[]
+            {
+                new InnerBulkOperation
+                {
+                    IndexName = "logs-2026",
+                    IndexType = null,
+                    IndexOperationParams = new Dictionary<string, string>(),
+                    Document = new Dictionary<string, object> { { "msg", "hello" } }
+                }
+            };
+
+            client.IndexBulk(bulk);
+
+            handler.SendCount.Should().Be(1);
+            handler.LastRequest.RequestUri.Should().Be(new Uri("https://search-test.eu-west-1.es.amazonaws.com:443/es5/_bulk"));
+            handler.LastContentTypeHeader.Should().Be("application/json");
+            GetHeaderValue(handler.LastRequest, Aws4SignerBase.X_Amz_Date).Should().MatchRegex(@"^\d{8}T\d{6}Z$");
+            var expectedBodyHash = Aws4SignerBase.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(handler.LastRequestBody)), true);
+            GetHeaderValue(handler.LastRequest, Aws4SignerBase.X_Amz_Content_SHA256).Should().Be(expectedBodyHash);
+            GetHeaderValue(handler.LastRequest, "Authorization").Should().Contain("SignedHeaders=content-type;host;x-amz-content-sha256;x-amz-date");
         }
 
         [Test]

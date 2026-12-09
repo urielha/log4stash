@@ -1,6 +1,6 @@
-﻿using log4stash.Configuration;
+﻿using log4stash.Authentication;
+using log4stash.Configuration;
 using log4stash.ErrorHandling;
-using RestSharp.Authenticators;
 
 namespace log4stash.ElasticClient
 {
@@ -11,7 +11,7 @@ namespace log4stash.ElasticClient
             bool ssl,
             bool allowSelfSignedServerCert,
             IExternalEventWriter eventWriter,
-            IAuthenticator authenticationMethod)
+            IAuthenticationMethod authenticationMethod)
         {
             return new WebElasticClient(servers, timeout, ssl, allowSelfSignedServerCert, eventWriter, authenticationMethod);
         }

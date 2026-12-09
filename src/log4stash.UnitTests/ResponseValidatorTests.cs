@@ -3,7 +3,6 @@ using System.Net;
 using FluentAssertions;
 using log4stash.ElasticClient;
 using NUnit.Framework;
-using RestSharp;
 
 namespace log4stash.UnitTests
 {
@@ -27,21 +26,6 @@ namespace log4stash.UnitTests
                 .WithMessage("*Got null response*");
         }
 
-        [Test]
-        public void ValidateResponse_WithErrorException_ThrowsInvalidOperationException()
-        {
-            var response = new RestResponse
-            {
-                StatusCode = HttpStatusCode.OK,
-                ErrorException = new TimeoutException("Connection timed out")
-            };
-
-            Action act = () => _validator.ValidateResponse(response);
-
-            act.Should().Throw<InvalidOperationException>()
-                .WithMessage("*Connection timed out*");
-        }
-
         [TestCase(HttpStatusCode.BadRequest)]
         [TestCase(HttpStatusCode.Unauthorized)]
         [TestCase(HttpStatusCode.Forbidden)]
@@ -51,11 +35,7 @@ namespace log4stash.UnitTests
         [TestCase(HttpStatusCode.GatewayTimeout)]
         public void ValidateResponse_Non2xxStatusCode_ThrowsInvalidOperationException(HttpStatusCode statusCode)
         {
-            var response = new RestResponse
-            {
-                StatusCode = statusCode,
-                Content = "error body"
-            };
+            var response = new ElasticResponse(statusCode, "error body");
 
             Action act = () => _validator.ValidateResponse(response);
 
@@ -67,11 +47,7 @@ namespace log4stash.UnitTests
         [TestCase(HttpStatusCode.Created)]
         public void ValidateResponse_2xxWithNoErrors_Succeeds(HttpStatusCode statusCode)
         {
-            var response = new RestResponse
-            {
-                StatusCode = statusCode,
-                Content = "{\"took\":5,\"errors\":false,\"items\":[]}"
-            };
+            var response = new ElasticResponse(statusCode, "{\"took\":5,\"errors\":false,\"items\":[]}");
 
             Action act = () => _validator.ValidateResponse(response);
 
@@ -82,11 +58,7 @@ namespace log4stash.UnitTests
         public void ValidateResponse_2xxWithErrorsTrue_ThrowsInvalidOperationException()
         {
             const string content = "{\"took\":5,\"errors\":true,\"items\":[{\"index\":{\"status\":400}}]}";
-            var response = new RestResponse
-            {
-                StatusCode = HttpStatusCode.OK,
-                Content = content
-            };
+            var response = new ElasticResponse(HttpStatusCode.OK, content);
 
             Action act = () => _validator.ValidateResponse(response);
 
@@ -97,11 +69,7 @@ namespace log4stash.UnitTests
         [Test]
         public void ValidateResponse_2xxWithInvalidJson_ThrowsInvalidOperationException()
         {
-            var response = new RestResponse
-            {
-                StatusCode = HttpStatusCode.OK,
-                Content = "<html>not json</html>"
-            };
+            var response = new ElasticResponse(HttpStatusCode.OK, "<html>not json</html>");
 
             Action act = () => _validator.ValidateResponse(response);
 
