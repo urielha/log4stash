@@ -1,0 +1,126 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'log4stash-*'
+
+permissions:
+  contents: write
+  id-token: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build, Pack & Publish
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Extract version from tag
+        id: version
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          version="${tag#log4stash-}"
+          if [ -z "$version" ] || [ "$version" = "$tag" ]; then
+            echo "Invalid tag format: $tag (expected log4stash-<version>)"
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [[ "$version" == *-* ]]; then
+            echo "prerelease=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "prerelease=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Run unit tests
+        run: dotnet test src/log4stash.UnitTests/log4stash.UnitTests.csproj -c Release
+
+      - name: Pack NuGet package
+        run: dotnet pack src/log4stash/log4stash.csproj -c Release -p:ContinuousIntegrationBuild=true -o nupkg
+
+      - name: Verify package version and contents
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          nupkg="nupkg/log4stash.${VERSION}.nupkg"
+          snupkg="nupkg/log4stash.${VERSION}.snupkg"
+          if [ ! -f "$nupkg" ]; then
+            echo "Expected package $nupkg not found. Found:"
+            ls -la nupkg/
+            echo "Ensure VersionPrefix/VersionSuffix in src/log4stash/log4stash.csproj matches tag log4stash-${VERSION}."
+            exit 1
+          fi
+          if [ ! -f "$snupkg" ]; then
+            echo "Expected symbol package $snupkg not found."
+            ls -la nupkg/
+            exit 1
+          fi
+
+          entries=$(unzip -l "$nupkg")
+          for required in \
+            "lib/netstandard2.0/log4stash.dll" \
+            "lib/netstandard2.0/log4stash.xml" \
+            "lib/net472/log4stash.dll" \
+            "lib/net472/log4stash.xml" \
+            "lib/net10.0/log4stash.dll" \
+            "lib/net10.0/log4stash.xml" \
+            "icon.png" \
+            "README.md"; do
+            echo "$entries" | grep -Fq "$required" || { echo "Missing $required in $nupkg"; exit 1; }
+          done
+
+          sentries=$(unzip -l "$snupkg")
+          for required in \
+            "lib/netstandard2.0/log4stash.pdb" \
+            "lib/net472/log4stash.pdb" \
+            "lib/net10.0/log4stash.pdb"; do
+            echo "$sentries" | grep -Fq "$required" || { echo "Missing $required in $snupkg"; exit 1; }
+          done
+
+      - name: NuGet login
+        id: login
+        uses: NuGet/login@v1
+        with:
+          user: urielha
+
+      - name: Push to NuGet.org
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+        run: |
+          dotnet nuget push "nupkg/log4stash.${VERSION}.nupkg" \
+            --api-key "$NUGET_API_KEY" \
+            --source https://api.nuget.org/v3/index.json \
+            --skip-duplicate
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+          VERSION: ${{ steps.version.outputs.version }}
+          PRERELEASE: ${{ steps.version.outputs.prerelease }}
+        run: |
+          args=(
+            "$TAG"
+            "nupkg/log4stash.${VERSION}.nupkg"
+            "nupkg/log4stash.${VERSION}.snupkg"
+            --title "log4stash ${VERSION}"
+            --generate-notes
+          )
+          if [ "$PRERELEASE" = "true" ]; then
+            args+=(--prerelease)
+          fi
+          gh release create "${args[@]}"
