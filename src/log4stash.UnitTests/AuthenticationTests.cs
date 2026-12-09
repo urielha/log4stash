@@ -250,6 +250,24 @@ namespace log4stash.UnitTests
         }
 
         [Test]
+        public void AwsAuthenticationMethod_Authenticate_SucceedsWhenEventWriterIsNull()
+        {
+            var method = new AwsAuthenticationMethod
+            {
+                Aws4SignerAccessKey = "AKIAIOSFODNN7EXAMPLE",
+                Aws4SignerSecretKey = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+                Aws4SignerRegion = "us-east-1"
+            };
+            using var request = new HttpRequestMessage(HttpMethod.Post, "https://search-test.us-east-1.es.amazonaws.com/_bulk");
+
+            Action act = () => method.Authenticate(request, "{}\n");
+
+            act.Should().NotThrow();
+            GetHeaderValue(request, Aws4SignerBase.X_Amz_Date).Should().MatchRegex(@"^\d{8}T\d{6}Z$");
+            GetHeaderValue(request, "Authorization").Should().StartWith("AWS4-HMAC-SHA256 ");
+        }
+
+        [Test]
         public void Aws4SignerForAuthorizationHeader_ComputeSignature_MatchesKnownAnswerVector()
         {
             const string body = "{\"index\":{\"_index\":\"logs\"}}\n{\"msg\":\"hello\"}\n";
