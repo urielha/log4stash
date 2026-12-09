@@ -301,20 +301,18 @@ namespace log4stash.UnitTests
         }
 
         [Test]
-        public void PUT_INDEX_TEMPLATE_RAW_FORWARDS_TO_INDEX_TEMPLATE_REQUEST_FACTORY()
+        public void PUT_INDEX_TEMPLATE_RAW_FORWARDS_TO_REQUEST_FACTORY()
         {
             var handler = new StubHttpMessageHandler();
-            var factory = Substitute.For<IRequestFactory, IIndexTemplateRequestFactory>();
-            var indexTemplateFactory = (IIndexTemplateRequestFactory)factory;
             var request = new ElasticRequest(HttpMethod.Put, "_index_template/tpl", "body");
-            indexTemplateFactory.CreatePutIndexTemplateRequest("tpl", "body").Returns(request);
+            _requestFactory.CreatePutIndexTemplateRequest("tpl", "body").Returns(request);
             using var client = new WebElasticClient(OneServer, 1000, false, false, _authenticator, handler,
-                factory, _responseValidator, _eventWriter);
+                _requestFactory, _responseValidator, _eventWriter);
 
             client.PutIndexTemplateRaw("tpl", "body");
 
-            indexTemplateFactory.Received(1).CreatePutIndexTemplateRequest("tpl", "body");
-            factory.DidNotReceiveWithAnyArgs().CreatePutTemplateRequest(null, null);
+            _requestFactory.Received(1).CreatePutIndexTemplateRequest("tpl", "body");
+            _requestFactory.DidNotReceiveWithAnyArgs().CreatePutTemplateRequest(null, null);
             handler.SendCount.Should().Be(1);
             handler.LastRequest.RequestUri.AbsolutePath.Should().Be("/_index_template/tpl");
             _eventWriter.DidNotReceiveWithAnyArgs().Error(null, null);
@@ -322,17 +320,38 @@ namespace log4stash.UnitTests
         }
 
         [Test]
-        public void PUT_INDEX_TEMPLATE_RAW_LOGS_ERROR_WHEN_REQUEST_FACTORY_DOES_NOT_IMPLEMENT_INDEX_TEMPLATE_FACTORY()
+        public async Task PUT_INDEX_TEMPLATE_RAW_ASYNC_VALID_RESPONSE_DOES_NOT_LOG_ERROR()
         {
             var handler = new StubHttpMessageHandler();
+            var request = new ElasticRequest(HttpMethod.Put, "_index_template/tpl", "body");
+            _requestFactory.CreatePutIndexTemplateRequest("tpl", "body").Returns(request);
             using var client = new WebElasticClient(OneServer, 1000, false, false, _authenticator, handler,
                 _requestFactory, _responseValidator, _eventWriter);
 
-            client.PutIndexTemplateRaw("tpl", "body");
+            await client.PutIndexTemplateRawAsync("tpl", "body");
 
-            _eventWriter.Received(1).Error(typeof(WebElasticClient), Arg.Any<string>());
+            _requestFactory.Received(1).CreatePutIndexTemplateRequest("tpl", "body");
             _requestFactory.DidNotReceiveWithAnyArgs().CreatePutTemplateRequest(null, null);
-            handler.SendCount.Should().Be(0);
+            handler.SendCount.Should().Be(1);
+            handler.LastRequest.RequestUri.AbsolutePath.Should().Be("/_index_template/tpl");
+            _eventWriter.DidNotReceiveWithAnyArgs().Error(null, null);
+            _eventWriter.DidNotReceiveWithAnyArgs().Error(null, null, null);
+        }
+
+        [Test]
+        public async Task PUT_INDEX_TEMPLATE_RAW_ASYNC_INVALID_RESPONSE_LOGS_ERROR_AND_DOES_NOT_THROW()
+        {
+            var request = new ElasticRequest(HttpMethod.Put, "_index_template/tpl", "body");
+            _requestFactory.CreatePutIndexTemplateRequest("tpl", "body").Returns(request);
+            var exception = new Exception("validation error");
+            _responseValidator.WhenForAnyArgs(x => x.ValidateResponse(null)).Throw(exception);
+            using var client = new WebElasticClient(OneServer, 1000, false, false, _authenticator,
+                new StubHttpMessageHandler(), _requestFactory, _responseValidator, _eventWriter);
+
+            Func<Task> act = () => client.PutIndexTemplateRawAsync("tpl", "body");
+
+            await act.Should().NotThrowAsync();
+            _eventWriter.Received(1).Error(Arg.Any<Type>(), Arg.Any<string>(), exception);
         }
 
         [TestCase(false, false)]

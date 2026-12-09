@@ -547,10 +547,6 @@ namespace log4stash.UnitTests
         [Test]
         public void TEMPLATE_WITH_USE_INDEX_TEMPLATE_TRUE_CALLS_PUT_INDEX_TEMPLATE_RAW()
         {
-            var client = Substitute.For<IElasticsearchClient, IIndexTemplateClient>();
-            var indexTemplateClient = (IIndexTemplateClient)client;
-            _elasticClientFactory.CreateClient(null, 0, false, false, _eventWriter, null).ReturnsForAnyArgs(client);
-
             var template = new TemplateInfo(_fileAccessor, _eventWriter)
             {
                 FileName = "index-template.json",
@@ -571,45 +567,14 @@ namespace log4stash.UnitTests
 
             appender.ActivateOptions();
 
-            indexTemplateClient.Received(1).PutIndexTemplateRaw(template.Name, rawBody);
-            client.DidNotReceiveWithAnyArgs().PutTemplateRaw(null, null);
-            _eventWriter.DidNotReceiveWithAnyArgs().Error(null, null);
-        }
-
-        [Test]
-        public void TEMPLATE_WITH_USE_INDEX_TEMPLATE_TRUE_LOGS_ERROR_WHEN_CLIENT_DOES_NOT_IMPLEMENT_INDEX_TEMPLATE_CLIENT()
-        {
-            var template = new TemplateInfo(_fileAccessor, _eventWriter)
-            {
-                FileName = "index-template.json",
-                Name = "my-index-template",
-                UseIndexTemplate = true
-            };
-            const string rawBody = "{\"index_patterns\":[\"logs-*\"]}";
-            _fileAccessor.Exists(template.FileName).Returns(true);
-            _fileAccessor.ReadAllText(template.FileName).Returns(rawBody);
-            template.ActivateOptions();
-
-            var appender = new ElasticSearchAppender(_elasticClientFactory, "index", "type", _timer,
-                _tolerateCallsFactory,
-                _bulk, _logEventConverterFactory, _elasticFilters, _fileAccessor, _eventWriter)
-            {
-                Template = template
-            };
-
-            appender.ActivateOptions();
-
-            _eventWriter.Received(1).Error(typeof(ElasticSearchAppender), Arg.Any<string>());
+            _elasticClient.Received(1).PutIndexTemplateRaw(template.Name, rawBody);
             _elasticClient.DidNotReceiveWithAnyArgs().PutTemplateRaw(null, null);
+            _eventWriter.DidNotReceiveWithAnyArgs().Error(null, null);
         }
 
         [Test]
         public void TEMPLATE_WITH_USE_INDEX_TEMPLATE_FALSE_CALLS_PUT_TEMPLATE_RAW()
         {
-            var client = Substitute.For<IElasticsearchClient, IIndexTemplateClient>();
-            var indexTemplateClient = (IIndexTemplateClient)client;
-            _elasticClientFactory.CreateClient(null, 0, false, false, _eventWriter, null).ReturnsForAnyArgs(client);
-
             var template = new TemplateInfo(_fileAccessor, _eventWriter)
             {
                 FileName = "legacy-template.json",
@@ -630,17 +595,13 @@ namespace log4stash.UnitTests
 
             appender.ActivateOptions();
 
-            client.Received(1).PutTemplateRaw(template.Name, rawBody);
-            indexTemplateClient.DidNotReceiveWithAnyArgs().PutIndexTemplateRaw(null, null);
+            _elasticClient.Received(1).PutTemplateRaw(template.Name, rawBody);
+            _elasticClient.DidNotReceiveWithAnyArgs().PutIndexTemplateRaw(null, null);
         }
 
         [Test]
         public void INVALID_TEMPLATE_WITH_USE_INDEX_TEMPLATE_TRUE_IS_SKIPPED()
         {
-            var client = Substitute.For<IElasticsearchClient, IIndexTemplateClient>();
-            var indexTemplateClient = (IIndexTemplateClient)client;
-            _elasticClientFactory.CreateClient(null, 0, false, false, _eventWriter, null).ReturnsForAnyArgs(client);
-
             var template = new TemplateInfo(_fileAccessor, _eventWriter)
             {
                 FileName = "missing.json",
@@ -659,8 +620,8 @@ namespace log4stash.UnitTests
 
             appender.ActivateOptions();
 
-            client.DidNotReceiveWithAnyArgs().PutTemplateRaw(null, null);
-            indexTemplateClient.DidNotReceiveWithAnyArgs().PutIndexTemplateRaw(null, null);
+            _elasticClient.DidNotReceiveWithAnyArgs().PutTemplateRaw(null, null);
+            _elasticClient.DidNotReceiveWithAnyArgs().PutIndexTemplateRaw(null, null);
         }
     }
 }

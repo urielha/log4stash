@@ -121,15 +121,14 @@ namespace log4stash
 
         public override void PutIndexTemplateRaw(string templateName, string rawBody)
         {
-            var factory = _requestFactory as IIndexTemplateRequestFactory;
-            if (factory == null)
-            {
-                _eventWriter.Error(GetType(), "Configured IRequestFactory does not implement IIndexTemplateRequestFactory; cannot upload composable index template.");
-                return;
-            }
-
-            var request = factory.CreatePutIndexTemplateRequest(templateName, rawBody);
+            var request = _requestFactory.CreatePutIndexTemplateRequest(templateName, rawBody);
             SafeSendRequest(request);
+        }
+
+        public override async Task PutIndexTemplateRawAsync(string templateName, string rawBody)
+        {
+            var request = _requestFactory.CreatePutIndexTemplateRequest(templateName, rawBody);
+            await SafeSendRequestAsync(request).ConfigureAwait(false);
         }
 
         public override async Task PutTemplateRawAsync(string templateName, string rawBody)
