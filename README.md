@@ -1,22 +1,20 @@
 log4stash
 =====================
 
-> **NOTE:** This package is no longer maintained, I will be happy to get help with maintaing it.
+[![CI][GitHubActionsImg]][github-actions]
 
-[![Build status][AzureDevOpsImg]][azure-devops]
+log4stash is a [log4net](https://logging.apache.org/log4net/) appender to log messages to the [ElasticSearch](https://www.elastic.co/elasticsearch) document database. ElasticSearch offers robust full-text search engine and analyzation so that errors and messages can be indexed quickly and searched easily.
 
-log4stash is a [log4net](http://logging.apache.org/log4net/) appender to log messages to the [ElasticSearch](http://www.elasticsearch.org) document database. ElasticSearch offers robust full-text search engine and analyzation so that errors and messages can be indexed quickly and searched easily.
-
-log4stash provides a few logging filters similar to the filters on [logstash](http://logstash.net).
+log4stash provides a few logging filters similar to the filters on [logstash](https://www.elastic.co/logstash).
 
 The origin of log4stash is [@jptoto](https://github.com/jptoto)'s [log4net.ElasticSearch](https://github.com/jptoto/log4net.ElasticSearch) repository.
 
-log4stash is based on RestSharp and Newtonsoft.Json but uses ILRepack to avoid nuget dependencies.
+log4stash uses `System.Net.Http.HttpClient` and depends on `log4net` and `Newtonsoft.Json` via standard NuGet package references.
 
 **log4stash is fully open source, MIT licensed.**
 
 ### Features:
-* Supports .NET 4.5.2+ and .NET Core 2.0+
+* Supports .NET 10, .NET Framework 4.7.2+, and .NET Standard 2.0
 * Easy installation and setup via [Nuget](https://nuget.org/packages/log4stash/)
 * Ability to analyze the log event before sending it to ElasticSearch using built-in filters and custom filters similar to [logstash](http://logstash.net/docs/1.4.2/).
 
@@ -128,7 +126,7 @@ You can also set any public property in the appender/filter which didn't appear 
 		<!-- For Api Key (X-Pack) authentication -->
 		<ApiKey>
 			<!-- ApiKeyBase64 takes precedence over Id/ApiKey  -->
-			<ApiKeyBase64>aWQ6YXBpa2V5</ApiKey>
+			<ApiKeyBase64>aWQ6YXBpa2V5</ApiKeyBase64>
 			<!-- Or -->
 			<Id>id</Id>
 			<ApiKey>apikey</ApiKey>
@@ -177,7 +175,7 @@ You can also set any public property in the appender/filter which didn't appear 
 			<SourceKey>Message</SourceKey>
 			<ValueSplit>:=</ValueSplit>
 			<FieldSplit> ,</FieldSplit>
-		</kv>
+		</Kv>
 
 		<Grok>
 			<SourceKey>Message</SourceKey>
@@ -222,9 +220,9 @@ To configure composable index templates (`/_index_template/<name>`), enable `<Us
 
 For backwards compatibility, `UseIndexTemplate` defaults to `false`, which targets the legacy `/_template` endpoint (deprecated in Elasticsearch 8 and removed in Elasticsearch 9). Elasticsearch 8 and 9 users should set `<UseIndexTemplate>true</UseIndexTemplate>`.
 
-When `<UseIndexTemplate>true</UseIndexTemplate>` is enabled, the template JSON file must use Elasticsearch's composable index template format (`index_patterns` plus a `template` block containing `settings`/`mappings`). See [template.composable.json](src/log4stash.IntegrationTests/template.composable.json) for a working example.
+When `<UseIndexTemplate>true</UseIndexTemplate>` is enabled, the template JSON file must use Elasticsearch's composable index template format (`index_patterns` plus a `template` block containing `settings`/`mappings`). See [template.composable.json](https://github.com/urielha/log4stash/blob/master/src/log4stash.IntegrationTests/template.composable.json) for a working example.
 
-Legacy sample templates can be found in [log-index-spec.json](https://github.com/urielha/log4stash/blob/master/scripts/log-index-spec.json) and, with dynamic mappings, in [template.json](src/log4stash.IntegrationTests/template.json).
+Legacy sample templates can be found in [log-index-spec.json](https://github.com/urielha/log4stash/blob/master/scripts/log-index-spec.json) and, with dynamic mappings, in [template.json](https://github.com/urielha/log4stash/blob/master/src/log4stash.IntegrationTests/template.json).
 
 You can follow the link to read more about [dynamic mappings](https://www.elastic.co/guide/en/elasticsearch/reference/current/default-mapping.html).
 
@@ -241,7 +239,7 @@ The inspiration to the filters and style had taken from [elasticsearch/logstash]
 
 ### Running Tests:
 
-Unit tests and the Elasticsearch 8 / 9 integration test matrix can be run via Docker Compose using [`scripts/run-tests.sh`](scripts/run-tests.sh), with no local .NET SDK required:
+Unit tests and the Elasticsearch 8 / 9 integration test matrix can be run via Docker Compose using [`scripts/run-tests.sh`](https://github.com/urielha/log4stash/blob/master/scripts/run-tests.sh), with no local .NET SDK required:
 
 ```bash
 # Unit tests (with optional Coverlet coverage)
@@ -252,16 +250,19 @@ Unit tests and the Elasticsearch 8 / 9 integration test matrix can be run via Do
 
 # Full suite (unit + ES 8.19.26 + ES 9.5.7) with merged coverage
 ./scripts/run-tests.sh all [--coverage] [--coverage-out <dir>]
+
+# Pack NuGet (.nupkg + .snupkg) and verify contents
+./scripts/run-tests.sh pack
 ```
 
 ### Build status:
 
-CI runs on GitHub Actions ([.github/workflows/ci.yml](.github/workflows/ci.yml)), running unit tests and integration tests against Elasticsearch 8 (`8.19.26`) and 9 (`9.5.7`).
+CI runs on GitHub Actions ([.github/workflows/ci.yml](https://github.com/urielha/log4stash/blob/master/.github/workflows/ci.yml)), running unit tests, NuGet packaging verification, and integration tests against Elasticsearch 8 (`8.19.26`) and 9 (`9.5.7`).
 Historically, CI ran on Azure DevOps against ElasticSearch 5, 6, and 7; support for lower ElasticSearch versions is no longer maintained.
 
-[AzureDevOpsImg]:https://erangil.visualstudio.com/log4stash/_apis/build/status/log4stash%20CI?branchName=master
+[GitHubActionsImg]:https://github.com/urielha/log4stash/actions/workflows/ci.yml/badge.svg?branch=master
 
-[azure-devops]:https://azure.microsoft.com/en-us/services/devops/
+[github-actions]:https://github.com/urielha/log4stash/actions/workflows/ci.yml
 
 [config-example]:https://github.com/urielha/log4stash#almost-full-configuration
 [filters-section]:https://github.com/urielha/log4stash#filters

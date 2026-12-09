@@ -8,6 +8,9 @@ description: List of version notes
 redirect_from: "/version_notes/"
 --- -->
 
+### Versions 4.*
+* :green_book: log4stash 4.0.0 upgrades to modern `.NET 10` LTS (`netstandard2.0`, `net472`, `net10.0`), replaces `RestSharp` with `System.Net.Http.HttpClient`, removes process-wide `ServicePointManager` TLS overrides (scoping `AllowSelfSignedServerCert` per client), upgrades `log4net` to `3.6.0` (using `TimeStampUtc`) and `Newtonsoft.Json` to `13.0.4`, switches NuGet packaging to SDK-style `dotnet pack` with `.snupkg` symbols and Source Link (removing `ILRepack`), fixes AWS SigV4 crypto thread safety, drains in-flight async requests on shutdown, and normalizes `ServerData.Path`. See [Breaking changes](https://github.com/urielha/log4stash/blob/master/docs/breaking.md#upgrading-to-400) for migration details.
+
 ### Versions 3.*
 * :green_book: log4stash 3.0.0 targets .net standard natively, removed RestSharp dependency and added API Key authentication
 

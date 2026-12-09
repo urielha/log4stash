@@ -33,6 +33,38 @@ jobs:
           name: unit-test-coverage
           path: coverage/
 
+  pack:
+    name: NuGet Pack
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Pack NuGet package
+        run: dotnet pack src/log4stash/log4stash.csproj -c Release -p:ContinuousIntegrationBuild=true -o nupkg
+
+      - name: Verify package contents
+        run: |
+          nupkg=$(ls nupkg/*.nupkg | head -n 1)
+          snupkg=$(ls nupkg/*.snupkg | head -n 1)
+          test -f "$nupkg"
+          test -f "$snupkg"
+          entries=$(unzip -l "$nupkg")
+          echo "$entries"
+          for required in \
+            "lib/netstandard2.0/log4stash.dll" \
+            "lib/net472/log4stash.dll" \
+            "lib/net10.0/log4stash.dll" \
+            "icon.png" \
+            "README.md"; do
+            echo "$entries" | grep -q "$required" || { echo "Missing $required in $nupkg"; exit 1; }
+          done
+
   integration-tests:
     name: Integration Tests (ES ${{ matrix.es-version }})
     runs-on: ubuntu-latest
