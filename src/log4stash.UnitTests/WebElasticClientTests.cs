@@ -50,7 +50,7 @@ namespace log4stash.UnitTests
         }
 
         [Test]
-        [TestCaseSource("ServerTestCases")]
+        [TestCaseSource(nameof(ServerTestCases))]
         public void SHOULD_CREATE_REST_CLIENT_FOR_EVERY_SERVER_IN_COLLECTION(IServerDataCollection servers)
         {
             //Arrange

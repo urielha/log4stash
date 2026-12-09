@@ -1,6 +1,6 @@
 services:
   cert-gen:
-    image: ${DOTNET_SDK_IMAGE:-mcr.microsoft.com/dotnet/sdk:2.1}
+    image: ${DOTNET_SDK_IMAGE:-mcr.microsoft.com/dotnet/sdk:10.0}
     command:
       - /bin/sh
       - -ec
@@ -61,7 +61,7 @@ services:
       start_period: 15s
 
   test-runner:
-    image: ${DOTNET_SDK_IMAGE:-mcr.microsoft.com/dotnet/sdk:2.1}
+    image: ${DOTNET_SDK_IMAGE:-mcr.microsoft.com/dotnet/sdk:10.0}
     working_dir: /tmp/work
     environment:
       - HOME=/tmp

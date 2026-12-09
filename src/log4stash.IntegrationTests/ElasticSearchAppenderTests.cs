@@ -32,7 +32,7 @@ namespace log4stash.IntegrationTests
             var searchResults =
                 Client.Search(TestIndex, new { term = new { Message = "loggingtest" } });
 
-            Assert.AreEqual(1, searchResults.Total);
+            Assert.That(searchResults.Total, Is.EqualTo(1));
         }
 
         [Test]
@@ -69,7 +69,7 @@ namespace log4stash.IntegrationTests
                 }
             });
 
-            Assert.AreEqual(1, searchResults.Total);
+            Assert.That(searchResults.Total, Is.EqualTo(1));
         }
 
         [Test]
@@ -94,7 +94,7 @@ namespace log4stash.IntegrationTests
                     return searchResults.Total >= 1;
                 }, TimeSpan.FromSeconds(15));
 
-                Assert.AreEqual(1, searchResults.Total);
+                Assert.That(searchResults.Total, Is.EqualTo(1));
             }
             finally
             {
@@ -124,9 +124,9 @@ namespace log4stash.IntegrationTests
             var searchResults =
                 Client.Search(TestIndex, new { term = new { Message = "loggingtest" } });
 
-            Assert.AreEqual(1, searchResults.Total);
+            Assert.That(searchResults.Total, Is.EqualTo(1));
             var doc = searchResults.Documents.First();
-            Assert.AreEqual(exceptionString, doc["Exception"].ToString());
+            Assert.That(doc["Exception"].ToString(), Is.EqualTo(exceptionString));
         }
 
         [Test]
@@ -139,11 +139,11 @@ namespace log4stash.IntegrationTests
             var searchResults =
                 Client.Search(TestIndex, new { term = new { Message = "loggingtest" } });
 
-            Assert.AreEqual(1, searchResults.Total);
+            Assert.That(searchResults.Total, Is.EqualTo(1));
             var doc = searchResults.Documents.First();
-            Assert.IsNull(doc["@type"]);
-            Assert.IsNotNull(doc["SmartValue2"]);
-            Assert.AreEqual("the type is Special", doc["SmartValue2"].ToString());
+            Assert.That(doc["@type"], Is.Null);
+            Assert.That(doc["SmartValue2"], Is.Not.Null);
+            Assert.That(doc["SmartValue2"].ToString(), Is.EqualTo("the type is Special"));
         }
 
         [Test]
@@ -158,11 +158,11 @@ namespace log4stash.IntegrationTests
             var searchResults =
                 Client.Search(TestIndex, new { term = new { Message = "loggingtest" } });
 
-            Assert.AreEqual(1, searchResults.Total);
+            Assert.That(searchResults.Total, Is.EqualTo(1));
             var firstEntry = searchResults.Documents.First();
-            Assert.AreEqual("global", firstEntry["globalDynamicProperty"].ToString());
-            Assert.AreEqual("thread", firstEntry["threadDynamicProperty"].ToString());
-            Assert.AreEqual("local thread", firstEntry["logicalThreadDynamicProperty"].ToString());
+            Assert.That(firstEntry["globalDynamicProperty"].ToString(), Is.EqualTo("global"));
+            Assert.That(firstEntry["threadDynamicProperty"].ToString(), Is.EqualTo("thread"));
+            Assert.That(firstEntry["logicalThreadDynamicProperty"].ToString(), Is.EqualTo("local thread"));
         }
 
         [Test]
@@ -176,10 +176,10 @@ namespace log4stash.IntegrationTests
 
             var searchResults = Client.Search(TestIndex, size: 1);
 
-            Assert.AreEqual(1, searchResults.Total);
+            Assert.That(searchResults.Total, Is.EqualTo(1));
             var doc = searchResults.Documents.First();
 
-            Assert.AreEqual(doc["Level"].ToString(), value);
+            Assert.That(doc["Level"].ToString(), Is.EqualTo(value));
         }
 
         [Test]
@@ -192,10 +192,10 @@ namespace log4stash.IntegrationTests
 
             var searchResults = Client.Search(TestIndex, size: 1);
 
-            Assert.AreEqual(1, searchResults.Total);
+            Assert.That(searchResults.Total, Is.EqualTo(1));
             var doc = searchResults.Documents.First();
 
-            Assert.AreEqual(doc["NullProperty"].ToString(), string.Empty);
+            Assert.That(doc["NullProperty"].ToString(), Is.EqualTo(string.Empty));
         }
 
         [Test]
@@ -240,19 +240,19 @@ namespace log4stash.IntegrationTests
 
             QueryConfiguration(appender => appender.ElasticFilters = oldFilters);
 
-            Assert.IsNotNull(entry["key"]);
-            Assert.AreEqual("value", entry["key"].ToString());
+            Assert.That(entry["key"], Is.Not.Null);
+            Assert.That(entry["key"].ToString(), Is.EqualTo("value"));
 
-            Assert.IsNotNull(entry["object"]);
-            Assert.AreEqual("this is object :)", entry["object"].ToString());
+            Assert.That(entry["object"], Is.Not.Null);
+            Assert.That(entry["object"].ToString(), Is.EqualTo("this is object :)"));
 
             if (entry["another"] == null)
             {
-                Assert.IsTrue(expectAnotherToBeNull, "only on the spaces issues test this 'another' should be null");
+                Assert.That(expectAnotherToBeNull, Is.True, "only on the spaces issues test this 'another' should be null");
             }
             else
             {
-                Assert.AreEqual("another", entry["another"].ToString());
+                Assert.That(entry["another"].ToString(), Is.EqualTo("another"));
             }
         }
 
@@ -265,8 +265,8 @@ namespace log4stash.IntegrationTests
             Client.RefreshIndex(TestIndex);
             var res = Client.Search(TestIndex, size: 1);
             var doc = res.Documents.First();
-            Assert.AreEqual("UnknownError", doc["name"].ToString());
-            Assert.AreEqual(newGuid.ToString(), doc["the_guid"].ToString());
+            Assert.That(doc["name"].ToString(), Is.EqualTo("UnknownError"));
+            Assert.That(doc["the_guid"].ToString(), Is.EqualTo(newGuid.ToString()));
             Assert.That(doc["0"], Is.Null.Or.Empty);
         }
 
@@ -279,10 +279,10 @@ namespace log4stash.IntegrationTests
 
             var res = Client.Search(TestIndex, size: 1);
             var doc = res.Documents.First();
-            Assert.AreEqual(true, doc["someIds"].HasValues);
-            Assert.Contains("123", doc["someIds"].Values<string>().ToArray());
-            Assert.AreEqual(true, doc["anotherIds"].HasValues);
-            Assert.AreEqual("33", doc["anotherIds"].Values<string>().First());
+            Assert.That(doc["someIds"].HasValues, Is.True);
+            Assert.That(doc["someIds"].Values<string>().ToArray(), Does.Contain("123"));
+            Assert.That(doc["anotherIds"].HasValues, Is.True);
+            Assert.That(doc["anotherIds"].Values<string>().First(), Is.EqualTo("33"));
         }
 
         [Test]
@@ -297,7 +297,7 @@ namespace log4stash.IntegrationTests
             var res = Client.Search(TestIndex, size: 1);
             var doc = res.Documents.First();
 
-            Assert.AreEqual(doc["shouldBeString"].Value<string>(), sp.GetInnerGuid());
+            Assert.That(doc["shouldBeString"].Value<string>(), Is.EqualTo(sp.GetInnerGuid()));
         }
 
         [Test]
@@ -330,9 +330,9 @@ namespace log4stash.IntegrationTests
                 var res = Client.Search(TestIndex, size: 1);
                 var doc = res.Documents.First();
                 var usrName = doc[sourceKey];
-                Assert.NotNull(usrName);
-                Assert.AreEqual("name1", usrName[0].Value<string>());
-                Assert.AreEqual("name2", usrName[1].Value<string>());
+                Assert.That(usrName, Is.Not.Null);
+                Assert.That(usrName[0].Value<string>(), Is.EqualTo("name1"));
+                Assert.That(usrName[1].Value<string>(), Is.EqualTo("name2"));
             }
             finally
             {
@@ -399,12 +399,12 @@ namespace log4stash.IntegrationTests
                 dataArrayLast = actualObj["Data"]["Array"][4].ToString();
             }
 
-            Assert.IsNotNull(actualObj);
-            Assert.AreEqual("value\r\nnewline", key);
-            Assert.AreEqual("Url", dataType);
-            Assert.AreEqual("localhost", dataHost);
-            Assert.AreEqual("0", dataArrayFirst);
-            Assert.AreEqual("4", dataArrayLast);
+            Assert.That(actualObj, Is.Not.Null);
+            Assert.That(key, Is.EqualTo("value\r\nnewline"));
+            Assert.That(dataType, Is.EqualTo("Url"));
+            Assert.That(dataHost, Is.EqualTo("localhost"));
+            Assert.That(dataArrayFirst, Is.EqualTo("0"));
+            Assert.That(dataArrayLast, Is.EqualTo("4"));
         }
 
         [Test]
@@ -453,22 +453,22 @@ namespace log4stash.IntegrationTests
 
             if (flatten)
             {
-                Assert.NotNull(doc);
-                Assert.AreEqual(doc["Parent" + separator + "@key"].ToString(), "value\r\nnewline");
-                Assert.AreEqual(doc["Parent" + separator + "Child" + separator + "0" + separator + "@id"].ToString(),
-                    "0");
-                Assert.AreEqual(doc["Parent" + separator + "Child" + separator + "1" + separator + "@id"].ToString(),
-                    "1");
+                Assert.That(doc, Is.Not.Null);
+                Assert.That(doc["Parent" + separator + "@key"].ToString(), Is.EqualTo("value\r\nnewline"));
+                Assert.That(doc["Parent" + separator + "Child" + separator + "0" + separator + "@id"].ToString(),
+                    Is.EqualTo("0"));
+                Assert.That(doc["Parent" + separator + "Child" + separator + "1" + separator + "@id"].ToString(),
+                    Is.EqualTo("1"));
             }
             else
             {
                 var jsonObject = doc[sourceKey];
-                Assert.NotNull(jsonObject);
-                Assert.AreEqual(jsonObject["Parent"]["@key"].Value<string>(), "value\r\nnewline");
+                Assert.That(jsonObject, Is.Not.Null);
+                Assert.That(jsonObject["Parent"]["@key"].Value<string>(), Is.EqualTo("value\r\nnewline"));
                 var arr = jsonObject["Parent"]["Child"].ToArray();
                 foreach (var i in Enumerable.Range(0, 5))
                 {
-                    Assert.AreEqual(arr[i]["@id"].Value<int>(), i);
+                    Assert.That(arr[i]["@id"].Value<int>(), Is.EqualTo(i));
                 }
             }
         }
@@ -507,7 +507,7 @@ namespace log4stash.IntegrationTests
                 Client.RefreshIndex(TestIndex);
                 res = Client.Search(TestIndex);
 
-                Assert.AreEqual(1, res.Total);
+                Assert.That(res.Total, Is.EqualTo(1));
             }
             finally
             {
@@ -537,7 +537,7 @@ namespace log4stash.IntegrationTests
                     appender.Template.ActivateOptions();
                 });
 
-                Assert.IsTrue(Client.IndexTemplateExists(templateName));
+                Assert.That(Client.IndexTemplateExists(templateName), Is.True);
 
                 ThreadContext.Properties["CustomKeywordField"] = "exact_keyword_value";
                 _log.Info("composable template test");
@@ -545,9 +545,9 @@ namespace log4stash.IntegrationTests
                 Client.RefreshIndex(TestIndex);
 
                 var mapping = Client.GetIndexMapping(TestIndex);
-                Assert.IsNotNull(mapping);
+                Assert.That(mapping, Is.Not.Null);
                 var fieldType = mapping[TestIndex]?["mappings"]?["properties"]?["CustomKeywordField"]?["type"]?.Value<string>();
-                Assert.AreEqual("keyword", fieldType);
+                Assert.That(fieldType, Is.EqualTo("keyword"));
             }
             finally
             {
@@ -570,7 +570,7 @@ namespace log4stash.IntegrationTests
             _log.Info("bulk event 3");
 
             Client.RefreshIndex(TestIndex);
-            Assert.AreEqual(3, Client.Search(TestIndex).Total);
+            Assert.That(Client.Search(TestIndex).Total, Is.EqualTo(3));
 
             _log.Info("bulk event 4");
             _log.Info("bulk event 5");
@@ -583,7 +583,7 @@ namespace log4stash.IntegrationTests
                 return searchResults.Total >= 5;
             }, TimeSpan.FromSeconds(15));
 
-            Assert.AreEqual(5, searchResults.Total);
+            Assert.That(searchResults.Total, Is.EqualTo(5));
         }
 
         [Test]
@@ -607,18 +607,18 @@ namespace log4stash.IntegrationTests
             Client.RefreshIndex(TestIndex);
 
             var searchResults = Client.Search(TestIndex, size: 1);
-            Assert.AreEqual(1, searchResults.Total);
+            Assert.That(searchResults.Total, Is.EqualTo(1));
             var doc = searchResults.Documents.First();
 
-            Assert.IsNotNull(doc["Exception"]);
-            StringAssert.Contains("outer op error", doc["Exception"].ToString());
+            Assert.That(doc["Exception"], Is.Not.Null);
+            Assert.That(doc["Exception"].ToString(), Does.Contain("outer op error"));
 
             var exObj = doc["ExceptionObject"];
-            Assert.IsNotNull(exObj);
-            Assert.AreEqual(typeof(InvalidOperationException).FullName, exObj["Type"]?.Value<string>());
-            Assert.AreEqual("outer op error", exObj["Message"]?.Value<string>());
-            Assert.AreEqual("inner arg error", exObj["InnerException"]?["Message"]?.Value<string>());
-            Assert.AreEqual("CustomVal", exObj["Data"]?["CustomKey"]?.Value<string>());
+            Assert.That(exObj, Is.Not.Null);
+            Assert.That(exObj["Type"]?.Value<string>(), Is.EqualTo(typeof(InvalidOperationException).FullName));
+            Assert.That(exObj["Message"]?.Value<string>(), Is.EqualTo("outer op error"));
+            Assert.That(exObj["InnerException"]?["Message"]?.Value<string>(), Is.EqualTo("inner arg error"));
+            Assert.That(exObj["Data"]?["CustomKey"]?.Value<string>(), Is.EqualTo("CustomVal"));
         }
 
         [Test]
@@ -629,11 +629,11 @@ namespace log4stash.IntegrationTests
 
             Client.RefreshIndex(TestIndex);
             var enabledResults = Client.Search(TestIndex, size: 1);
-            Assert.AreEqual(1, enabledResults.Total);
+            Assert.That(enabledResults.Total, Is.EqualTo(1));
             var enabledDoc = enabledResults.Documents.First();
-            Assert.IsNotNull(enabledDoc["MessageObject"]);
-            Assert.AreEqual(42, enabledDoc["MessageObject"]["OrderId"]?.Value<int>());
-            Assert.AreEqual("Alice", enabledDoc["MessageObject"]["Customer"]?.Value<string>());
+            Assert.That(enabledDoc["MessageObject"], Is.Not.Null);
+            Assert.That(enabledDoc["MessageObject"]["OrderId"]?.Value<int>(), Is.EqualTo(42));
+            Assert.That(enabledDoc["MessageObject"]["Customer"]?.Value<string>(), Is.EqualTo("Alice"));
 
             Client.DeleteIndex(TestIndex);
 
@@ -642,9 +642,9 @@ namespace log4stash.IntegrationTests
 
             Client.RefreshIndex(TestIndex);
             var disabledResults = Client.Search(TestIndex, size: 1);
-            Assert.AreEqual(1, disabledResults.Total);
+            Assert.That(disabledResults.Total, Is.EqualTo(1));
             var disabledDoc = disabledResults.Documents.First();
-            Assert.IsNull(disabledDoc["MessageObject"]);
+            Assert.That(disabledDoc["MessageObject"], Is.Null);
         }
 
         [Test]
@@ -681,7 +681,7 @@ namespace log4stash.IntegrationTests
 
                 Client.RefreshIndex(TestIndex);
                 var searchResults = Client.Search(TestIndex);
-                Assert.AreEqual(4, searchResults.Total);
+                Assert.That(searchResults.Total, Is.EqualTo(4));
             }
             finally
             {

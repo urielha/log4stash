@@ -90,9 +90,10 @@ run_dotnet_test_in_container() {
   ES_VERSION="${es_version}" ES_PASSWORD="${ES_PASSWORD}" \
     docker compose -f "${COMPOSE_FILE}" -p "${project}" "${compose_run_args[@]}" \
     test-runner /bin/bash -euo pipefail -c '
-      rm -rf /tmp/work/src
+      rm -rf /tmp/work
       mkdir -p /tmp/work
-      cp -a /repo/src /tmp/work/src
+      cp -a /repo/global.json /repo/icon.png /repo/README.md /repo/src /tmp/work/
+      rm -rf /tmp/work/src/*/bin /tmp/work/src/*/obj
       cd /tmp/work
 
       declare -a test_args=(test "${CSPROJ}")
