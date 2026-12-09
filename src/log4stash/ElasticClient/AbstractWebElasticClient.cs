@@ -1,10 +1,8 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.Net;
 using System.Threading.Tasks;
 using log4stash.Authentication;
 using log4stash.Configuration;
-using RestSharp.Authenticators;
 
 namespace log4stash
 {
@@ -14,18 +12,17 @@ namespace log4stash
         public int Timeout { get; private set; }
         public bool Ssl { get; private set; }
         public bool AllowSelfSignedServerCert { get; private set; }
-        public IAuthenticator AuthenticationMethod { get; set; }
+        public IAuthenticationMethod AuthenticationMethod { get; set; }
         public string Url { get { return GetServerUrl(); } }
 
         protected AbstractWebElasticClient(IServerDataCollection servers,
             int timeout,
             bool ssl,
             bool allowSelfSignedServerCert,
-            IAuthenticator authenticationMethod)
+            IAuthenticationMethod authenticationMethod)
         {
             Servers = servers;
             Timeout = timeout;
-            ServicePointManager.Expect100Continue = false;
 
             // SSL related properties
             Ssl = ssl;
@@ -45,15 +42,14 @@ namespace log4stash
 
         protected string GetServerUrl()
         {
-            var serverData = Servers.GetRandomServerData();
-            var url = string.Format("{0}://{1}:{2}{3}/", Ssl ? "https" : "http", serverData.Address, serverData.Port, String.IsNullOrEmpty(serverData.Path) ? "" : serverData.Path);
-            return url;
+            return GetServerUrl(Servers.GetRandomServerData());
         }
 
         protected string GetServerUrl(IServerData serverData)
         {
-            var url = string.Format("{0}://{1}:{2}{3}/", Ssl ? "https" : "http", serverData.Address, serverData.Port, String.IsNullOrEmpty(serverData.Path) ? "" : serverData.Path);
-            return url;
+            var cleanPath = serverData.Path?.Trim('/');
+            var pathSegment = string.IsNullOrEmpty(cleanPath) ? string.Empty : "/" + cleanPath;
+            return string.Format("{0}://{1}:{2}{3}/", Ssl ? "https" : "http", serverData.Address, serverData.Port, pathSegment);
         }
     }
 }

@@ -1,22 +1,22 @@
 ﻿using System;
+using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Text;
-using RestSharp;
-using RestSharp.Authenticators;
 
 namespace log4stash.Authentication
 {
-    public class ApiKeyAuthenticationMethod : IAuthenticator
+    public class ApiKeyAuthenticationMethod : IAuthenticationMethod
     {
         public string ApiKeyBase64 { get; set; }
         public string Id { get; set; }
         public string ApiKey { get; set; }
 
-        public void Authenticate(IRestClient client, IRestRequest request)
+        public void Authenticate(HttpRequestMessage request, string body)
         {
             string authorizationHeaderValue;
             if (!string.IsNullOrWhiteSpace(ApiKeyBase64))
             {
-                authorizationHeaderValue = ApiKeyBase64;
+                authorizationHeaderValue = ApiKeyBase64.Trim();
             }
             else
             {
@@ -24,8 +24,7 @@ namespace log4stash.Authentication
                 authorizationHeaderValue = Convert.ToBase64String(Encoding.UTF8.GetBytes(rawHeaderValue));
             }
 
-            var authorizationApiKeyHeaderValue = string.Format("{0} {1}", "ApiKey", authorizationHeaderValue);
-            request.AddHeader("Authorization", authorizationApiKeyHeaderValue);
+            request.Headers.Authorization = new AuthenticationHeaderValue("ApiKey", authorizationHeaderValue);
         }
     }
 }

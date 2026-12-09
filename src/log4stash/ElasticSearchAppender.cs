@@ -120,7 +120,9 @@ namespace log4stash
         public override void ActivateOptions()
         {
             AddOptionalServer();
-            _client = _elasticClientFactory.CreateClient(Servers, ElasticSearchTimeout, Ssl, AllowSelfSignedServerCert, _eventWriter, AuthenticationMethod);
+            var newClient = _elasticClientFactory.CreateClient(Servers, ElasticSearchTimeout, Ssl, AllowSelfSignedServerCert, _eventWriter, AuthenticationMethod);
+            var oldClient = Interlocked.Exchange(ref _client, newClient);
+            oldClient?.Dispose();
 
             _logEventConverter = _logEventConverterFactory.Create(FixedFields, SerializeObjects);
 
@@ -164,14 +166,10 @@ namespace log4stash
         /// </summary>
         protected override void OnClose()
         {
-            DoIndexNow();
-
-            // let the timer finish its job
+            // let the timer finish its job before flushing remaining buffered events
             _timer.Dispose();
-            if (_client != null)
-            {
-                _client.Dispose();
-            }
+            DoIndexNow(forceSync: true);
+            _client?.Dispose();
         }
 
         /// <summary>
@@ -216,13 +214,13 @@ namespace log4stash
         /// <summary>
         /// Send the bulk to Elasticsearch and creating new bluk.
         /// </summary>
-        private void DoIndexNow()
+        private void DoIndexNow(bool forceSync = false)
         {
             var bulkToSend = _bulk.ResetBulk();
             if (bulkToSend != null && bulkToSend.Count <= 0) return;
             try
             {
-                if (IndexAsync)
+                if (IndexAsync && !forceSync)
                 {
                     _client.IndexBulkAsync(bulkToSend);
                 }

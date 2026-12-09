@@ -1,9 +1,7 @@
-﻿using RestSharp;
-
-namespace log4stash.ElasticClient
+﻿namespace log4stash.ElasticClient
 {
-    public interface IResponseValidator
+    internal interface IResponseValidator
     {
-        void ValidateResponse(IRestResponse response);
+        void ValidateResponse(ElasticResponse response);
     }
 }

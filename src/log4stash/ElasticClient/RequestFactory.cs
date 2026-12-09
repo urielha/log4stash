@@ -1,39 +1,33 @@
 ﻿using System.Collections.Generic;
 using System.Linq;
-using System.Runtime.InteropServices;
+using System.Net.Http;
 using System.Text;
 using Newtonsoft.Json;
-using RestSharp;
 
 namespace log4stash.ElasticClient
 {
-    public class RequestFactory : IRequestFactory, IIndexTemplateRequestFactory
+    internal class RequestFactory : IRequestFactory, IIndexTemplateRequestFactory
     {
-        public IRestRequest PrepareRequest(IEnumerable<InnerBulkOperation> bulk)
+        public ElasticRequest PrepareRequest(IEnumerable<InnerBulkOperation> bulk)
         {
             var requestString = PrepareBulk(bulk);
-            var restRequest = new RestRequest("_bulk", Method.POST);
-            restRequest.AddParameter("application/json", requestString, ParameterType.RequestBody);
-
-            return restRequest;
+            return new ElasticRequest(HttpMethod.Post, "_bulk", requestString);
         }
 
-        public IRestRequest CreatePutTemplateRequest(string templateName, string rawBody)
+        public ElasticRequest CreatePutTemplateRequest(string templateName, string rawBody)
         {
             return CreateTemplateRequest("_template/", templateName, rawBody);
         }
 
-        public IRestRequest CreatePutIndexTemplateRequest(string templateName, string rawBody)
+        public ElasticRequest CreatePutIndexTemplateRequest(string templateName, string rawBody)
         {
             return CreateTemplateRequest("_index_template/", templateName, rawBody);
         }
 
-        private static IRestRequest CreateTemplateRequest(string prefix, string templateName, string rawBody)
+        private static ElasticRequest CreateTemplateRequest(string prefix, string templateName, string rawBody)
         {
             var url = string.Concat(prefix, templateName);
-            var restRequest = new RestRequest(url, Method.PUT) { RequestFormat = DataFormat.Json };
-            restRequest.AddParameter("application/json", rawBody, ParameterType.RequestBody);
-            return restRequest;
+            return new ElasticRequest(HttpMethod.Put, url, rawBody);
         }
 
         private static string PrepareBulk(IEnumerable<InnerBulkOperation> bulk)
@@ -70,7 +64,5 @@ namespace log4stash.ElasticClient
             sb.Append(json);
             sb.Append("\n");
         }
-
-
     }
 }

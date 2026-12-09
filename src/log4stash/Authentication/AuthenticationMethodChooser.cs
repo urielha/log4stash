@@ -1,20 +1,19 @@
-﻿using log4stash.ErrorHandling;
-using RestSharp;
-using RestSharp.Authenticators;
+﻿using System.Net.Http;
+using log4stash.ErrorHandling;
 
 namespace log4stash.Authentication
 {
     public class AuthenticationMethodChooser : IAuthenticationMethodChooser
     {
         private readonly IExternalEventWriter _eventWriter;
-        private IAuthenticator _innerMethod;
+        private IAuthenticationMethod _innerMethod;
 
         public AuthenticationMethodChooser(IExternalEventWriter eventWriter)
         {
             _eventWriter = eventWriter;
         }
 
-        public void AddFilter(IAuthenticator method)
+        public void AddFilter(IAuthenticationMethod method)
         {
             _innerMethod = method;
         }
@@ -39,13 +38,13 @@ namespace log4stash.Authentication
 
         #endregion
 
-        public void Authenticate(IRestClient client, IRestRequest request)
+        public void Authenticate(HttpRequestMessage request, string body)
         {
             if (_innerMethod == null)
             {
                 return;
             }
-            _innerMethod.Authenticate(client, request);
+            _innerMethod.Authenticate(request, body);
         }
     }
 }

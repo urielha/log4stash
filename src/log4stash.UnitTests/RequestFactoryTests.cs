@@ -1,10 +1,9 @@
 using System.Collections.Generic;
-using System.Linq;
+using System.Net.Http;
 using FluentAssertions;
 using log4stash.ElasticClient;
 using Newtonsoft.Json.Linq;
 using NUnit.Framework;
-using RestSharp;
 
 namespace log4stash.UnitTests
 {
@@ -17,13 +16,6 @@ namespace log4stash.UnitTests
         public void Setup()
         {
             _factory = new RequestFactory();
-        }
-
-        private static string GetBodyValue(IRestRequest request, out string contentType)
-        {
-            var bodyParam = request.Parameters.Single(p => p.Type == ParameterType.RequestBody);
-            contentType = bodyParam.Name;
-            return bodyParam.Value.ToString();
         }
 
         [Test]
@@ -42,11 +34,10 @@ namespace log4stash.UnitTests
 
             var request = _factory.PrepareRequest(bulk);
 
-            request.Resource.Should().Be("_bulk");
-            request.Method.Should().Be(Method.POST);
+            request.RelativeUrl.Should().Be("_bulk");
+            request.Method.Should().Be(HttpMethod.Post);
 
-            var body = GetBodyValue(request, out var contentType);
-            contentType.Should().Be("application/json");
+            var body = request.Body;
             body.Should().EndWith("\n");
             var lines = body.Split('\n');
             lines.Should().HaveCount(3);
@@ -75,7 +66,7 @@ namespace log4stash.UnitTests
             };
 
             var request = _factory.PrepareRequest(bulk);
-            var lines = GetBodyValue(request, out _).Split('\n');
+            var lines = request.Body.Split('\n');
 
             var meta = JObject.Parse(lines[0]);
             meta["index"]["_type"].Should().BeNull();
@@ -101,8 +92,7 @@ namespace log4stash.UnitTests
             };
 
             var request = _factory.PrepareRequest(bulk);
-            var body = GetBodyValue(request, out _);
-            var lines = body.Split('\n');
+            var lines = request.Body.Split('\n');
 
             var meta = JObject.Parse(lines[0]);
             meta["index"]["_index"].Value<string>().Should().Be("logs-2026");
@@ -134,7 +124,7 @@ namespace log4stash.UnitTests
             };
 
             var request = _factory.PrepareRequest(bulk);
-            var body = GetBodyValue(request, out _);
+            var body = request.Body;
 
             body.Should().EndWith("\n");
             var lines = body.Split('\n');
@@ -156,11 +146,9 @@ namespace log4stash.UnitTests
 
             var request = _factory.CreatePutTemplateRequest("my-template", rawBody);
 
-            request.Resource.Should().Be("_template/my-template");
-            request.Method.Should().Be(Method.PUT);
-            var body = GetBodyValue(request, out var contentType);
-            contentType.Should().Be("application/json");
-            body.Should().Be(rawBody);
+            request.RelativeUrl.Should().Be("_template/my-template");
+            request.Method.Should().Be(HttpMethod.Put);
+            request.Body.Should().Be(rawBody);
         }
 
         [Test]
@@ -170,11 +158,9 @@ namespace log4stash.UnitTests
 
             var request = _factory.CreatePutIndexTemplateRequest("my-template", rawBody);
 
-            request.Resource.Should().Be("_index_template/my-template");
-            request.Method.Should().Be(Method.PUT);
-            var body = GetBodyValue(request, out var contentType);
-            contentType.Should().Be("application/json");
-            body.Should().Be(rawBody);
+            request.RelativeUrl.Should().Be("_index_template/my-template");
+            request.Method.Should().Be(HttpMethod.Put);
+            request.Body.Should().Be(rawBody);
         }
     }
 }
