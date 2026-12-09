@@ -6,7 +6,7 @@ using log4stash.Configuration;
 
 namespace log4stash
 {
-    public abstract class AbstractWebElasticClient : IElasticsearchClient, IIndexTemplateClient
+    public abstract class AbstractWebElasticClient : IElasticsearchClient
     {
         public IServerDataCollection Servers { get; private set; }
         public int Timeout { get; private set; }
@@ -31,11 +31,9 @@ namespace log4stash
         }
 
         public abstract void PutTemplateRaw(string templateName, string rawBody);
-        public virtual void PutIndexTemplateRaw(string templateName, string rawBody)
-        {
-            throw new NotSupportedException("Composable index templates are not supported by this Elasticsearch client.");
-        }
         public abstract Task PutTemplateRawAsync(string templateName, string rawBody);
+        public abstract void PutIndexTemplateRaw(string templateName, string rawBody);
+        public abstract Task PutIndexTemplateRawAsync(string templateName, string rawBody);
         public abstract void IndexBulk(IEnumerable<InnerBulkOperation> bulk);
         public abstract Task IndexBulkAsync(IEnumerable<InnerBulkOperation> bulk);
         public abstract void Dispose();

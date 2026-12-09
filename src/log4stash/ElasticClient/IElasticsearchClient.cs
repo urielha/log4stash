@@ -14,6 +14,8 @@ namespace log4stash
         IAuthenticationMethod AuthenticationMethod { get; set; }
         void PutTemplateRaw(string templateName, string rawBody);
         Task PutTemplateRawAsync(string templateName, string rawBody);
+        void PutIndexTemplateRaw(string templateName, string rawBody);
+        Task PutIndexTemplateRawAsync(string templateName, string rawBody);
         void IndexBulk(IEnumerable<InnerBulkOperation> bulk);
         Task IndexBulkAsync(IEnumerable<InnerBulkOperation> bulk);
     }

@@ -6,7 +6,7 @@ using Newtonsoft.Json;
 
 namespace log4stash.ElasticClient
 {
-    internal class RequestFactory : IRequestFactory, IIndexTemplateRequestFactory
+    internal class RequestFactory : IRequestFactory
     {
         public ElasticRequest PrepareRequest(IEnumerable<InnerBulkOperation> bulk)
         {
