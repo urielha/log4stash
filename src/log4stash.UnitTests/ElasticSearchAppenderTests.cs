@@ -45,6 +45,13 @@ namespace log4stash.UnitTests
             _logEventConverterFactory.Create(FixFlags.All, false).ReturnsForAnyArgs(_logEventConverter);
         }
 
+        [TearDown]
+        public void TearDown()
+        {
+            _elasticClient?.Dispose();
+            _timer?.Dispose();
+        }
+
         [Test]
         public void BULK_SHOULD_BE_RESET_WHEN_TIMER_ELAPSED()
         {
@@ -158,7 +165,7 @@ namespace log4stash.UnitTests
             var appender = new ElasticSearchAppender(_elasticClientFactory, "index", "type", _timer,
                 _tolerateCallsFactory,
                 _bulk, _logEventConverterFactory, _elasticFilters, _fileAccessor, _eventWriter) {IndexAsync = false};
-            _elasticClient.WhenForAnyArgs(x => x.IndexBulkAsync(null)).Throw(new Exception());
+            _elasticClient.WhenForAnyArgs(x => x.IndexBulk(null)).Throw(new Exception());
             var bulk = new List<InnerBulkOperation> {new InnerBulkOperation()};
             _bulk.ResetBulk().Returns(bulk);
             appender.ActivateOptions();

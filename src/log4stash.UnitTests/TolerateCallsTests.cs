@@ -32,17 +32,17 @@ namespace log4stash.UnitTests
             var mock = new FuncMock();
 
             Parallel.For(0, 100, i => tolerator.Call(mock.Inc, t, 0));
-            Assert.AreEqual(shouldTolerate ? 1 : 100, mock.Times);
+            Assert.That(mock.Times, Is.EqualTo(shouldTolerate ? 1 : 100));
 
             Parallel.For(0, 100, i => tolerator.Call(mock.Inc, t, 1));
-            Assert.AreEqual(shouldTolerate ? 2 : 200, mock.Times);
+            Assert.That(mock.Times, Is.EqualTo(shouldTolerate ? 2 : 200));
 
             Thread.Sleep(TimeSpan.FromSeconds(TimeSec));
 
             Parallel.For(0, 100, i => tolerator.Call(mock.Inc, t, 0));
             Parallel.For(0, 100, i => tolerator.Call(mock.Inc, t, 1));
 
-            Assert.AreEqual(shouldTolerate ? 4 : 400, mock.Times);
+            Assert.That(mock.Times, Is.EqualTo(shouldTolerate ? 4 : 400));
         }
 
         [Test]

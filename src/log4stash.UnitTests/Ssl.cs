@@ -17,7 +17,7 @@ namespace log4stash.UnitTests
             var credentials = new AuthenticationMethodChooser(null);
             credentials.AddBasic(new BasicAuthenticationMethod() {Username = "username", Password = "password"});
             var client = new WebElasticClient(servers, 10000, true, true, eventWriter, credentials);
-            Assert.AreEqual(expectedUrl, client.Url);
+            Assert.That(client.Url, Is.EqualTo(expectedUrl));
         }
     }
 }

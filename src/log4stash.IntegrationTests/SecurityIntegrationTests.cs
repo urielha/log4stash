@@ -64,7 +64,7 @@ namespace log4stash.IntegrationTests
 
                 _client.RefreshIndex(indexName);
                 var results = _client.Search(indexName);
-                Assert.AreEqual(1, results.Total);
+                Assert.That(results.Total, Is.EqualTo(1));
             }
             finally
             {
@@ -91,7 +91,7 @@ namespace log4stash.IntegrationTests
 
                 _client.RefreshIndex(indexName);
                 var results = _client.Search(indexName);
-                Assert.AreEqual(0, results.Total);
+                Assert.That(results.Total, Is.EqualTo(0));
             }
             finally
             {
@@ -118,7 +118,7 @@ namespace log4stash.IntegrationTests
 
                 _client.RefreshIndex(indexName);
                 var results = _client.Search(indexName);
-                Assert.AreEqual(1, results.Total);
+                Assert.That(results.Total, Is.EqualTo(1));
             }
             finally
             {
@@ -146,7 +146,7 @@ namespace log4stash.IntegrationTests
 
                 _client.RefreshIndex(indexName);
                 var results = _client.Search(indexName);
-                Assert.AreEqual(1, results.Total);
+                Assert.That(results.Total, Is.EqualTo(1));
             }
             finally
             {
@@ -173,7 +173,7 @@ namespace log4stash.IntegrationTests
 
                 _client.RefreshIndex(indexName);
                 var results = _client.Search(indexName);
-                Assert.AreEqual(1, results.Total);
+                Assert.That(results.Total, Is.EqualTo(1));
             }
             finally
             {
@@ -200,7 +200,7 @@ namespace log4stash.IntegrationTests
 
                 _client.RefreshIndex(indexName);
                 var results = _client.Search(indexName);
-                Assert.AreEqual(0, results.Total);
+                Assert.That(results.Total, Is.EqualTo(0));
             }
             finally
             {

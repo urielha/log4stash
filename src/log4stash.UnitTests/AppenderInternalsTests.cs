@@ -54,12 +54,12 @@ namespace log4stash.UnitTests
             flushed[0].IndexName.Should().Be("myapp-prod");
             flushed[0].IndexType.Should().Be("LogEvent");
             flushed[0].Document.Should().BeSameAs(logEvent1);
-            flushed[0].IndexOperationParams.Should().ContainKey("pipeline").WhichValue.Should().Be("ingest-1");
+            flushed[0].IndexOperationParams.Should().ContainKey("pipeline").WhoseValue.Should().Be("ingest-1");
 
             flushed[1].IndexName.Should().Be("myapp-dev");
             flushed[1].IndexType.Should().Be("Audit");
             flushed[1].Document.Should().BeSameAs(logEvent2);
-            flushed[1].IndexOperationParams.Should().ContainKey("pipeline").WhichValue.Should().Be("ingest-2");
+            flushed[1].IndexOperationParams.Should().ContainKey("pipeline").WhoseValue.Should().Be("ingest-2");
 
             bulkSet.ResetBulk().Should().BeEmpty();
         }

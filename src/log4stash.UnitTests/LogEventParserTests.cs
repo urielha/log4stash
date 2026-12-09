@@ -549,7 +549,7 @@ namespace log4stash.UnitTests
             var parser = new BasicLoggingEventParser("machine", FixFlags.Partial, true, _exceptionFactory);
             var resultDictionary = new Dictionary<string, object>();
             parser.ParseMessage(loggingEvent, resultDictionary);
-            Assert.AreEqual(loggingEvent.RenderedMessage, resultDictionary["Message"]);
+            Assert.That(resultDictionary["Message"], Is.EqualTo(loggingEvent.RenderedMessage));
         }
     }
 }
