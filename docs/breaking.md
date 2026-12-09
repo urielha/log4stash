@@ -28,7 +28,8 @@ redirect_from: "/breaking/"
     * `IElasticClientFactory.CreateClient(...)` and `WebElasticClientFactory.CreateClient(...)`
     * `WebElasticClient` public 6-parameter constructor
   * Removed `log4stash.Authentication.RequestData` and `BasicAuthenticationMethod.CreateAuthenticationHeader(RequestData)`.
-  * Made internal HTTP pipeline types `internal`: `IRequestFactory`, `IIndexTemplateRequestFactory`, `RequestFactory`, `IResponseValidator`, `ResponseValidator`, and the 9-parameter `WebElasticClient` constructor.
+  * Made internal HTTP pipeline types `internal`: `IRequestFactory`, `RequestFactory`, `IResponseValidator`, `ResponseValidator`, and the 9-parameter `WebElasticClient` constructor (and removed `IIndexTemplateRequestFactory`, consolidating `CreatePutIndexTemplateRequest` into internal `IRequestFactory`).
+  * Removed `IIndexTemplateClient` and consolidated `PutIndexTemplateRaw(string, string)` along with a new `PutIndexTemplateRawAsync(string, string)` directly onto `IElasticsearchClient` (both are now `abstract` on `AbstractWebElasticClient`).
   * Removed `Aws4SignerBase.CanonicalRequestHashAlgorithm` (replaced internally with thread-safe per-call SHA-256 hashing).
   * Added `int WaitTimeout { get; set; }` to `log4stash.Timing.IIndexingTimer` (custom `IIndexingTimer` implementations must implement `WaitTimeout`).
 
