@@ -109,7 +109,7 @@ namespace log4stash.Authentication.Aws
                 canonicalizedHeaderNames,
                 canonicalizedHeaders,
                 bodyHash);
-            _eventWriter.Debug(GetType(), string.Format("\nCanonicalRequest:\n{0}", canonicalRequest));
+            _eventWriter?.Debug(GetType(), string.Format("\nCanonicalRequest:\n{0}", canonicalRequest));
 
             // generate a hash of the canonical request, to go into signature computation
             var canonicalRequestHashBytes
@@ -128,7 +128,7 @@ namespace log4stash.Authentication.Aws
             stringToSign.AppendFormat("{0}-{1}\n{2}\n{3}\n", Scheme, Algorithm, dateTimeStamp, scope);
             stringToSign.Append(ToHexString(canonicalRequestHashBytes, true));
 
-            _eventWriter.Debug(GetType(), string.Format("\nStringToSign:\n{0}", stringToSign));
+            _eventWriter?.Debug(GetType(), string.Format("\nStringToSign:\n{0}", stringToSign));
 
             // compute the signing key
             var signingKey = DeriveSigningKey(HMACSHA256, awsSecretKey, Region, dateStamp, Service);
@@ -137,7 +137,7 @@ namespace log4stash.Authentication.Aws
             using var hmac = new HMACSHA256(signingKey);
             var signature = hmac.ComputeHash(Encoding.UTF8.GetBytes(stringToSign.ToString()));
             var signatureString = ToHexString(signature, true);
-            _eventWriter.Debug(GetType(), string.Format("\nSignature:\n{0}", signatureString));
+            _eventWriter?.Debug(GetType(), string.Format("\nSignature:\n{0}", signatureString));
 
             var authString = new StringBuilder();
             authString.AppendFormat("{0}-{1} ", Scheme, Algorithm);
@@ -146,7 +146,7 @@ namespace log4stash.Authentication.Aws
             authString.AppendFormat("Signature={0}", signatureString);
 
             var authorization = authString.ToString();
-            _eventWriter.Debug(GetType(), string.Format("\nAuthorization:\n{0}", authorization));
+            _eventWriter?.Debug(GetType(), string.Format("\nAuthorization:\n{0}", authorization));
 
             return authorization;
         }

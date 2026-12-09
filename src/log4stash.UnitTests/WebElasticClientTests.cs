@@ -360,7 +360,7 @@ namespace log4stash.UnitTests
             var handler = new StubHttpMessageHandler(async (req, ct) =>
             {
                 handlerEntered.TrySetResult(true);
-                return await releaseResponse.Task.ConfigureAwait(false);
+                return await releaseResponse.Task.WaitAsync(ct).ConfigureAwait(false);
             });
 
             var client = new WebElasticClient(OneServer, 10000, false, false, _authenticator, handler,
@@ -370,12 +370,15 @@ namespace log4stash.UnitTests
             await handlerEntered.Task;
 
             var disposeTask = Task.Run(() => client.Dispose());
+            await Task.Delay(50);
             disposeTask.IsCompleted.Should().BeFalse();
+            handler.IsDisposed.Should().BeFalse();
 
             releaseResponse.TrySetResult(StubHttpMessageHandler.CreateResponse(HttpStatusCode.OK, "{\"errors\":false}"));
 
             await Task.WhenAll(sendTask, disposeTask);
 
+            handler.IsDisposed.Should().BeTrue();
             _responseValidator.Received(1).ValidateResponse(Arg.Is<ElasticResponse>(r => r.StatusCode == HttpStatusCode.OK));
             _eventWriter.DidNotReceiveWithAnyArgs().Error(null, null, null);
         }

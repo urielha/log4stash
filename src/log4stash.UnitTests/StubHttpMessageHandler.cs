@@ -16,6 +16,7 @@ namespace log4stash.UnitTests
         public string LastRequestBody { get; private set; }
         public string LastContentTypeHeader { get; private set; }
         public int SendCount { get; private set; }
+        public bool IsDisposed { get; private set; }
 
         public StubHttpMessageHandler(HttpStatusCode statusCode = HttpStatusCode.OK, string responseContent = "{\"took\":1,\"errors\":false,\"items\":[]}")
             : this((req, ct) => Task.FromResult(CreateResponse(statusCode, responseContent)))
@@ -68,6 +69,16 @@ namespace log4stash.UnitTests
         {
             Capture(request);
             return _sendAsync(request, cancellationToken);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                IsDisposed = true;
+            }
+
+            base.Dispose(disposing);
         }
     }
 }

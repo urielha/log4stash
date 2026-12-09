@@ -58,11 +58,22 @@ jobs:
           echo "$entries"
           for required in \
             "lib/netstandard2.0/log4stash.dll" \
+            "lib/netstandard2.0/log4stash.xml" \
             "lib/net472/log4stash.dll" \
+            "lib/net472/log4stash.xml" \
             "lib/net10.0/log4stash.dll" \
+            "lib/net10.0/log4stash.xml" \
             "icon.png" \
             "README.md"; do
-            echo "$entries" | grep -q "$required" || { echo "Missing $required in $nupkg"; exit 1; }
+            echo "$entries" | grep -Fq "$required" || { echo "Missing $required in $nupkg"; exit 1; }
+          done
+          sentries=$(unzip -l "$snupkg")
+          echo "$sentries"
+          for required in \
+            "lib/netstandard2.0/log4stash.pdb" \
+            "lib/net472/log4stash.pdb" \
+            "lib/net10.0/log4stash.pdb"; do
+            echo "$sentries" | grep -Fq "$required" || { echo "Missing $required in $snupkg"; exit 1; }
           done
 
   integration-tests:
