@@ -3,18 +3,6 @@ Microsoft Visual Studio Solution File, Format Version 12.00
 # Visual Studio Version 16
 VisualStudioVersion = 16.0.29911.84
 MinimumVisualStudioVersion = 10.0.40219.1
-Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Solution Items", "Solution Items", "{462F257B-5EDE-4409-9982-AFA7B17BDFF8}"
-	ProjectSection(SolutionItems) = preProject
-		..\log4stash.nuspec = ..\log4stash.nuspec
-		..\pack-nuget.bat = ..\pack-nuget.bat
-		.ci\RunTests.sh = .ci\RunTests.sh
-	EndProjectSection
-EndProject
-Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = ".nuget", ".nuget", "{A113BBCF-B1A1-4597-B7AD-0A58C882598A}"
-	ProjectSection(SolutionItems) = preProject
-		.nuget\NuGet.Config = .nuget\NuGet.Config
-	EndProjectSection
-EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "log4stash", "log4stash\log4stash.csproj", "{4BFF06CA-BEF8-4EFD-845D-F3C6DDBE29D2}"
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "log4stash.UnitTests", "log4stash.UnitTests\log4stash.UnitTests.csproj", "{8DA5CE12-AFF2-4FEC-9A9B-3461A4655F41}"
@@ -34,9 +22,11 @@ Global
 		{8DA5CE12-AFF2-4FEC-9A9B-3461A4655F41}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 		{8DA5CE12-AFF2-4FEC-9A9B-3461A4655F41}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{8DA5CE12-AFF2-4FEC-9A9B-3461A4655F41}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{8DA5CE12-AFF2-4FEC-9A9B-3461A4655F41}.Release|Any CPU.Build.0 = Release|Any CPU
 		{8FBCBE4C-E840-45C3-A308-B3FD429FD8A6}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 		{8FBCBE4C-E840-45C3-A308-B3FD429FD8A6}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{8FBCBE4C-E840-45C3-A308-B3FD429FD8A6}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{8FBCBE4C-E840-45C3-A308-B3FD429FD8A6}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
