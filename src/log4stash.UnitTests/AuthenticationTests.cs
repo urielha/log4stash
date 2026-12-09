@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Text;
 using FluentAssertions;
 using log4stash.Authentication;
@@ -199,7 +200,7 @@ namespace log4stash.UnitTests
             request.AddParameter("application/json", body, ParameterType.RequestBody);
 
             var expectedBodyHash = Aws4SignerBase.ToHexString(
-                Aws4SignerBase.CanonicalRequestHashAlgorithm.ComputeHash(Encoding.UTF8.GetBytes(body)),
+                SHA256.HashData(Encoding.UTF8.GetBytes(body)),
                 true);
 
             method.Authenticate(client, request);

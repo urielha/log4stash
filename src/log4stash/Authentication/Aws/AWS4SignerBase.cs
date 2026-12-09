@@ -37,9 +37,11 @@ namespace log4stash.Authentication.Aws
         // request canonicalization requires multiple whitespace compression
         protected static readonly Regex CompressWhitespaceRegex = new Regex("\\s+");
 
-        // algorithm used to hash the canonical request that is supplied to
-        // the signature computation
-        public static HashAlgorithm CanonicalRequestHashAlgorithm = HashAlgorithm.Create("SHA-256");
+        internal static byte[] ComputeSha256Hash(byte[] data)
+        {
+            using var sha256 = SHA256.Create();
+            return sha256.ComputeHash(data);
+        }
 
         /// <summary>
         /// The service endpoint, including the path to any resource.
@@ -230,9 +232,8 @@ namespace log4stash.Authentication.Aws
         /// <returns>Hash of the data</returns>
         protected byte[] ComputeKeyedHash(string algorithm, byte[] key, byte[] data)
         {
-            var kha = KeyedHashAlgorithm.Create(algorithm);
-            kha.Key = key;
-            return kha.ComputeHash(data);
+            using var hmac = new HMACSHA256(key);
+            return hmac.ComputeHash(data);
         }
 
         /// <summary>

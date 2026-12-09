@@ -27,7 +27,7 @@ namespace log4stash.LogEvent
 
         public void ParseBasicFields(LoggingEvent loggingEvent, Dictionary<string, object> resultDictionary)
         {
-            resultDictionary["@timestamp"] = loggingEvent.TimeStamp.ToUniversalTime().ToString("O");
+            resultDictionary["@timestamp"] = loggingEvent.TimeStampUtc.ToString("O");
             resultDictionary["LoggerName"] = loggingEvent.LoggerName;
             resultDictionary["HostName"] = _machineName;
 

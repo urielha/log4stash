@@ -4,7 +4,6 @@ using System.Globalization;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
-using log4net.Util;
 using log4stash.ErrorHandling;
 
 namespace log4stash.Authentication.Aws
@@ -106,7 +105,7 @@ namespace log4stash.Authentication.Aws
 
             // generate a hash of the canonical request, to go into signature computation
             var canonicalRequestHashBytes
-                = CanonicalRequestHashAlgorithm.ComputeHash(Encoding.UTF8.GetBytes(canonicalRequest));
+                = ComputeSha256Hash(Encoding.UTF8.GetBytes(canonicalRequest));
 
             // construct the string to be signed
             var stringToSign = new StringBuilder();
@@ -124,11 +123,11 @@ namespace log4stash.Authentication.Aws
             _eventWriter.Debug(GetType(), string.Format("\nStringToSign:\n{0}", stringToSign));
 
             // compute the signing key
-            var hashAlgorithm = KeyedHashAlgorithm.Create(HMACSHA256);
-            hashAlgorithm.Key = DeriveSigningKey(HMACSHA256, awsSecretKey, Region, dateStamp, Service);
+            var signingKey = DeriveSigningKey(HMACSHA256, awsSecretKey, Region, dateStamp, Service);
 
             // compute the AWS4 signature and return it
-            var signature = hashAlgorithm.ComputeHash(Encoding.UTF8.GetBytes(stringToSign.ToString()));
+            using var hmac = new HMACSHA256(signingKey);
+            var signature = hmac.ComputeHash(Encoding.UTF8.GetBytes(stringToSign.ToString()));
             var signatureString = ToHexString(signature, true);
             _eventWriter.Debug(GetType(), string.Format("\nSignature:\n{0}", signatureString));
 
