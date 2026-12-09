@@ -477,6 +477,74 @@ namespace log4stash.UnitTests
         }
 
         [Test]
+        public void ACTIVATE_OPTIONS_PROPAGATES_TIMEOUT_TO_WAIT_FOR_TIMER()
+        {
+            var appender = new ElasticSearchAppender(_elasticClientFactory, "index", "type", _timer,
+                _tolerateCallsFactory,
+                _bulk, _logEventConverterFactory, _elasticFilters, _fileAccessor, _eventWriter)
+            {
+                TimeoutToWaitForTimer = 1234
+            };
+
+            appender.ActivateOptions();
+
+            _timer.Received(1).WaitTimeout = 1234;
+        }
+
+        [Test]
+        public void ACTIVATE_OPTIONS_DOES_NOT_DUPLICATE_OPTIONAL_SERVER()
+        {
+            var appender = new ElasticSearchAppender(_elasticClientFactory, "index", "type", _timer,
+                _tolerateCallsFactory,
+                _bulk, _logEventConverterFactory, _elasticFilters, _fileAccessor, _eventWriter)
+            {
+                Server = "localhost",
+                Port = 9200,
+                Path = "/es"
+            };
+
+            appender.ActivateOptions();
+            appender.Servers.Should().HaveCount(1);
+
+            // Same server with different casing and equivalent path formatting should not duplicate
+            appender.Server = "LOCALHOST";
+            appender.Path = "es/";
+            appender.ActivateOptions();
+            appender.Servers.Should().HaveCount(1);
+
+            // Different path adds a new server
+            appender.Path = "/es2";
+            appender.ActivateOptions();
+            appender.Servers.Should().HaveCount(2);
+
+            // Different port adds a new server
+            appender.Port = 9201;
+            appender.ActivateOptions();
+            appender.Servers.Should().HaveCount(3);
+        }
+
+        [Test]
+        public void ACTIVATE_OPTIONS_DEDUPLICATES_NULL_AND_EMPTY_PATH()
+        {
+            var appender = new ElasticSearchAppender(_elasticClientFactory, "index", "type", _timer,
+                _tolerateCallsFactory,
+                _bulk, _logEventConverterFactory, _elasticFilters, _fileAccessor, _eventWriter)
+            {
+                Server = "localhost",
+                Port = 9200,
+                Path = null
+            };
+
+            appender.ActivateOptions();
+            appender.Path = "";
+            appender.ActivateOptions();
+            appender.Path = "/";
+            appender.ActivateOptions();
+
+            appender.Servers.Should().HaveCount(1);
+        }
+
+        [Test]
         public void TEMPLATE_WITH_USE_INDEX_TEMPLATE_TRUE_CALLS_PUT_INDEX_TEMPLATE_RAW()
         {
             var client = Substitute.For<IElasticsearchClient, IIndexTemplateClient>();

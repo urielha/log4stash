@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using log4stash.Extensions;
 using log4stash.SmartFormatters;
@@ -149,15 +150,28 @@ namespace log4stash
 
             ElasticFilters.PrepareConfiguration(_client);
 
+            _timer.WaitTimeout = TimeoutToWaitForTimer;
             _timer.Restart(BulkIdleTimeout);
+        }
+
+        private static string NormalizePath(string path)
+        {
+            return path?.Trim('/') ?? string.Empty;
         }
 
         private void AddOptionalServer()
         {
             if (!string.IsNullOrEmpty(Server) && Port != 0)
             {
-                var serverData = new ServerData { Address = Server, Port = Port, Path = Path };
-                Servers.Add(serverData);
+                var normalizedPath = NormalizePath(Path);
+                if (!Servers.Any(s =>
+                    string.Equals(s.Address, Server, StringComparison.OrdinalIgnoreCase) &&
+                    s.Port == Port &&
+                    string.Equals(NormalizePath(s.Path), normalizedPath, StringComparison.Ordinal)))
+                {
+                    var serverData = new ServerData { Address = Server, Port = Port, Path = Path };
+                    Servers.Add(serverData);
+                }
             }
         }
 
