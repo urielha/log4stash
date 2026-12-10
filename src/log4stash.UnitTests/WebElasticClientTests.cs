@@ -159,6 +159,38 @@ namespace log4stash.UnitTests
         }
 
         [Test]
+        public async Task PREPARE_REQUEST_EXCEPTION_IN_INDEX_BULK_ASYNC_DOES_NOT_THROW_AND_LOGS_ERROR()
+        {
+            var exception = new InvalidOperationException("serialization failure");
+            _requestFactory.WhenForAnyArgs(x => x.PrepareRequest(null)).Throw(exception);
+            var handler = new StubHttpMessageHandler();
+            using var client = new WebElasticClient(OneServer, 0, false, false, _authenticator, handler,
+                _requestFactory, _responseValidator, _eventWriter);
+
+            Func<Task> act = () => client.IndexBulkAsync(null);
+
+            await act.Should().NotThrowAsync();
+            handler.SendCount.Should().Be(0);
+            _eventWriter.Received(1).Error(typeof(WebElasticClient), "Invalid request to ElasticSearch", exception);
+        }
+
+        [Test]
+        public void PREPARE_REQUEST_EXCEPTION_IN_INDEX_BULK_DOES_NOT_THROW_AND_LOGS_ERROR()
+        {
+            var exception = new InvalidOperationException("serialization failure");
+            _requestFactory.WhenForAnyArgs(x => x.PrepareRequest(null)).Throw(exception);
+            var handler = new StubHttpMessageHandler();
+            using var client = new WebElasticClient(OneServer, 0, false, false, _authenticator, handler,
+                _requestFactory, _responseValidator, _eventWriter);
+
+            Action act = () => client.IndexBulk(null);
+
+            act.Should().NotThrow();
+            handler.SendCount.Should().Be(0);
+            _eventWriter.Received(1).Error(typeof(WebElasticClient), "Invalid request to ElasticSearch", exception);
+        }
+
+        [Test]
         public void INVALID_INDEX_RESPONSE_SHOULD_NOT_THROW_EXCEPTION_WHEN_NOT_ASYNC()
         {
             var exception = new Exception();

@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
+using System.Threading.Tasks;
 using log4stash.Extensions;
 using log4stash.SmartFormatters;
 using log4net.Appender;
@@ -228,7 +229,16 @@ namespace log4stash
             {
                 if (IndexAsync && !forceSync)
                 {
-                    _client.IndexBulkAsync(bulkToSend);
+                    var task = _client.IndexBulkAsync(bulkToSend);
+                    if (task != null)
+                    {
+                        task.ContinueWith(
+                            t => _eventWriter.Error(GetType(), "IElasticsearchClient inner exception occurred",
+                                (Exception)t.Exception?.GetBaseException() ?? t.Exception),
+                            CancellationToken.None,
+                            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+                            TaskScheduler.Default);
+                    }
                 }
                 else
                 {

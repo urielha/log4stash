@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 using FluentAssertions;
 using log4net.Core;
 using log4stash.Bulk;
@@ -156,6 +157,24 @@ namespace log4stash.UnitTests
             //Act   
             //Assert
             _timer.Elapsed += Raise.Event<EventHandler>(this, null);
+        }
+
+        [Test]
+        public void FAULTED_INDEX_BULK_ASYNC_TASK_LOGS_ERROR_WITHOUT_UNOBSERVED_EXCEPTION()
+        {
+            var exception = new InvalidOperationException("async failure");
+            var appender = new ElasticSearchAppender(_elasticClientFactory, "index", "type", _timer,
+                _tolerateCallsFactory,
+                _bulk, _logEventConverterFactory, _elasticFilters, _fileAccessor, _eventWriter) { IndexAsync = true };
+            _elasticClient.IndexBulkAsync(Arg.Any<IEnumerable<InnerBulkOperation>>())
+                .Returns(Task.FromException(exception));
+            var bulk = new List<InnerBulkOperation> { new InnerBulkOperation() };
+            _bulk.ResetBulk().Returns(bulk);
+            appender.ActivateOptions();
+
+            _timer.Elapsed += Raise.Event<EventHandler>(this, null);
+
+            _eventWriter.Received(1).Error(typeof(ElasticSearchAppender), Arg.Any<string>(), exception);
         }
 
         [Test]

@@ -139,13 +139,33 @@ namespace log4stash
 
         public override void IndexBulk(IEnumerable<InnerBulkOperation> bulk)
         {
-            var request = _requestFactory.PrepareRequest(bulk);
+            ElasticRequest request;
+            try
+            {
+                request = _requestFactory.PrepareRequest(bulk);
+            }
+            catch (Exception ex)
+            {
+                ReportRequestError(ex);
+                return;
+            }
+
             SafeSendRequest(request);
         }
 
         public override async Task IndexBulkAsync(IEnumerable<InnerBulkOperation> bulk)
         {
-            var request = _requestFactory.PrepareRequest(bulk);
+            ElasticRequest request;
+            try
+            {
+                request = _requestFactory.PrepareRequest(bulk);
+            }
+            catch (Exception ex)
+            {
+                ReportRequestError(ex);
+                return;
+            }
+
             await SafeSendRequestAsync(request).ConfigureAwait(false);
         }
 
