@@ -59,8 +59,9 @@ namespace log4stash.LogEvent
 
         public void ParseLocationInfo(LoggingEvent loggingEvent, Dictionary<string, object> resultDictionary)
         {
+            if (!_fixedFields.ContainsFlag(FixFlags.LocationInfo)) return;
             var locationInformation = loggingEvent.LocationInformation;
-            if (!_fixedFields.ContainsFlag(FixFlags.LocationInfo) || locationInformation == null) return;
+            if (locationInformation == null) return;
             var locationInfo = new Dictionary<string, object>();
             resultDictionary["LocationInformation"] = locationInfo;
 

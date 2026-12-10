@@ -227,6 +227,22 @@ namespace log4stash.UnitTests
         }
 
         [Test]
+        public void PARSER_SHOULD_NOT_EVALUATE_LOCATION_INFORMATION_WHEN_NOT_REQUIRED()
+        {
+            //Arrange
+            var loggingEvent = new LoggingEvent(GetType(), null, "logger", Level.Info, "message", null);
+            var parser = new BasicLoggingEventParser(string.Empty, FixFlags.Partial, true, _exceptionFactory);
+            var resultDictionary = new Dictionary<string, object>();
+
+            //Act
+            parser.ParseLocationInfo(loggingEvent, resultDictionary);
+
+            //Assert
+            resultDictionary.ContainsKey("LocationInformation").Should().BeFalse();
+            loggingEvent.GetLoggingEventData(FixFlags.None).LocationInfo.Should().BeNull();
+        }
+
+        [Test]
         public void PARSER_SHOULD_NOT_ADD_ANY_LOCATION_INFO_WHEN_IS_NULL()
         {
             //Arrange
