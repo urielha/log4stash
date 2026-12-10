@@ -33,6 +33,8 @@ namespace log4stash
         private readonly ILogEventConverterFactory _logEventConverterFactory;
         private readonly IIndexingTimer _timer;
         private readonly ITolerateCallsFactory _tolerateCallsFactory;
+        private readonly object _configLock = new object();
+        private IServerData _optionalServer;
 
         
         public FixFlags FixedFields { get; set; }
@@ -121,8 +123,14 @@ namespace log4stash
 
         public override void ActivateOptions()
         {
-            AddOptionalServer();
-            var newClient = _elasticClientFactory.CreateClient(Servers, ElasticSearchTimeout, Ssl, AllowSelfSignedServerCert, _eventWriter, AuthenticationMethod);
+            ServerDataCollection serversSnapshot;
+            lock (_configLock)
+            {
+                AddOptionalServer();
+                serversSnapshot = CreateServersSnapshot();
+            }
+
+            var newClient = _elasticClientFactory.CreateClient(serversSnapshot, ElasticSearchTimeout, Ssl, AllowSelfSignedServerCert, _eventWriter, AuthenticationMethod);
             var oldClient = Interlocked.Exchange(ref _client, newClient);
             oldClient?.Dispose();
 
@@ -152,20 +160,51 @@ namespace log4stash
             return path?.Trim('/') ?? string.Empty;
         }
 
+        private static bool IsSameServer(IServerData server, string address, int port, string normalizedPath)
+        {
+            return string.Equals(server.Address, address, StringComparison.OrdinalIgnoreCase) &&
+                   server.Port == port &&
+                   string.Equals(NormalizePath(server.Path), normalizedPath, StringComparison.Ordinal);
+        }
+
         private void AddOptionalServer()
         {
-            if (!string.IsNullOrEmpty(Server) && Port != 0)
+            var hasOptionalServer = !string.IsNullOrEmpty(Server) && Port != 0;
+            var normalizedPath = NormalizePath(Path);
+
+            if (_optionalServer != null)
             {
-                var normalizedPath = NormalizePath(Path);
-                if (!Servers.Any(s =>
-                    string.Equals(s.Address, Server, StringComparison.OrdinalIgnoreCase) &&
-                    s.Port == Port &&
-                    string.Equals(NormalizePath(s.Path), normalizedPath, StringComparison.Ordinal)))
+                if (hasOptionalServer &&
+                    Servers.Contains(_optionalServer) &&
+                    IsSameServer(_optionalServer, Server, Port, normalizedPath))
                 {
-                    var serverData = new ServerData { Address = Server, Port = Port, Path = Path };
-                    Servers.Add(serverData);
+                    return;
+                }
+
+                Servers.Remove(_optionalServer);
+                _optionalServer = null;
+            }
+
+            if (hasOptionalServer && !Servers.Any(s => IsSameServer(s, Server, Port, normalizedPath)))
+            {
+                var serverData = new ServerData { Address = Server, Port = Port, Path = Path };
+                Servers.Add(serverData);
+                _optionalServer = serverData;
+            }
+        }
+
+        private ServerDataCollection CreateServersSnapshot()
+        {
+            var snapshot = new ServerDataCollection();
+            if (Servers != null)
+            {
+                foreach (var server in Servers)
+                {
+                    snapshot.Add(server);
                 }
             }
+
+            return snapshot;
         }
 
         /// <summary>

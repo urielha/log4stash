@@ -511,7 +511,7 @@ namespace log4stash.UnitTests
         }
 
         [Test]
-        public void ACTIVATE_OPTIONS_DOES_NOT_DUPLICATE_OPTIONAL_SERVER()
+        public void ACTIVATE_OPTIONS_REPLACES_OPTIONAL_SERVER_WHEN_CHANGED_AND_DEDUPLICATES_SAME()
         {
             var appender = new ElasticSearchAppender(_elasticClientFactory, "index", "type", _timer,
                 _tolerateCallsFactory,
@@ -531,15 +531,77 @@ namespace log4stash.UnitTests
             appender.ActivateOptions();
             appender.Servers.Should().HaveCount(1);
 
-            // Different path adds a new server
+            // Different path replaces the previous optional server
             appender.Path = "/es2";
+            appender.ActivateOptions();
+            appender.Servers.Should().HaveCount(1);
+            appender.Servers[0].Path.Should().Be("/es2");
+
+            // Different port replaces the previous optional server
+            appender.Port = 9201;
+            appender.ActivateOptions();
+            appender.Servers.Should().HaveCount(1);
+            appender.Servers[0].Port.Should().Be(9201);
+
+            // Clearing Server removes the previously added optional server
+            appender.Server = null;
+            appender.ActivateOptions();
+            appender.Servers.Should().BeEmpty();
+        }
+
+        [Test]
+        public void ACTIVATE_OPTIONS_REPLACES_OPTIONAL_SERVER_WITHOUT_REMOVING_EXPLICIT_SERVERS()
+        {
+            var appender = new ElasticSearchAppender(_elasticClientFactory, "index", "type", _timer,
+                _tolerateCallsFactory,
+                _bulk, _logEventConverterFactory, _elasticFilters, _fileAccessor, _eventWriter)
+            {
+                Server = "optional-1",
+                Port = 9201
+            };
+            appender.Servers.Add(new Configuration.ServerData { Address = "explicit-1", Port = 9200 });
+
             appender.ActivateOptions();
             appender.Servers.Should().HaveCount(2);
 
-            // Different port adds a new server
+            appender.Server = "optional-2";
+            appender.Port = 9202;
+            appender.ActivateOptions();
+
+            appender.Servers.Should().HaveCount(2);
+            appender.Servers[0].Address.Should().Be("explicit-1");
+            appender.Servers[1].Address.Should().Be("optional-2");
+            appender.Servers[1].Port.Should().Be(9202);
+        }
+
+        [Test]
+        public void ACTIVATE_OPTIONS_PASSES_ISOLATED_SERVERS_SNAPSHOT_TO_CLIENT()
+        {
+            var capturedCollections = new List<Configuration.IServerDataCollection>();
+            _elasticClientFactory
+                .CreateClient(Arg.Do<Configuration.IServerDataCollection>(s => capturedCollections.Add(s)),
+                    Arg.Any<int>(), Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<IExternalEventWriter>(), Arg.Any<Authentication.IAuthenticationMethod>())
+                .Returns(_elasticClient);
+
+            var appender = new ElasticSearchAppender(_elasticClientFactory, "index", "type", _timer,
+                _tolerateCallsFactory,
+                _bulk, _logEventConverterFactory, _elasticFilters, _fileAccessor, _eventWriter)
+            {
+                Server = "server-1",
+                Port = 9200
+            };
+
+            appender.ActivateOptions();
+            appender.Server = "server-2";
             appender.Port = 9201;
             appender.ActivateOptions();
-            appender.Servers.Should().HaveCount(3);
+
+            capturedCollections.Should().HaveCount(2);
+            capturedCollections[0].Should().NotBeSameAs(appender.Servers);
+            capturedCollections[0].Count.Should().Be(1);
+            capturedCollections[0][0].Address.Should().Be("server-1");
+            capturedCollections[1].Count.Should().Be(1);
+            capturedCollections[1][0].Address.Should().Be("server-2");
         }
 
         [Test]
