@@ -26,8 +26,11 @@ namespace log4stash
         private readonly IRequestFactory _requestFactory;
         private readonly IResponseValidator _responseValidator;
         private readonly IExternalEventWriter _eventWriter;
+        private readonly object _lifecycleLock = new object();
+        private readonly ManualResetEventSlim _drained = new ManualResetEventSlim(true);
         private int _inFlight;
-        private int _disposed;
+        private bool _disposed;
+        private bool _disposeWaitFinished;
 
         internal TimeSpan HttpTimeout => _httpClient.Timeout;
 
@@ -115,58 +118,32 @@ namespace log4stash
 
         public override void PutTemplateRaw(string templateName, string rawBody)
         {
-            var request = _requestFactory.CreatePutTemplateRequest(templateName, rawBody);
-            SafeSendRequest(request);
+            ExecuteRequest(() => _requestFactory.CreatePutTemplateRequest(templateName, rawBody));
         }
 
         public override void PutIndexTemplateRaw(string templateName, string rawBody)
         {
-            var request = _requestFactory.CreatePutIndexTemplateRequest(templateName, rawBody);
-            SafeSendRequest(request);
+            ExecuteRequest(() => _requestFactory.CreatePutIndexTemplateRequest(templateName, rawBody));
         }
 
-        public override async Task PutIndexTemplateRawAsync(string templateName, string rawBody)
+        public override Task PutIndexTemplateRawAsync(string templateName, string rawBody)
         {
-            var request = _requestFactory.CreatePutIndexTemplateRequest(templateName, rawBody);
-            await SafeSendRequestAsync(request).ConfigureAwait(false);
+            return ExecuteRequestAsync(() => _requestFactory.CreatePutIndexTemplateRequest(templateName, rawBody));
         }
 
-        public override async Task PutTemplateRawAsync(string templateName, string rawBody)
+        public override Task PutTemplateRawAsync(string templateName, string rawBody)
         {
-            var request = _requestFactory.CreatePutTemplateRequest(templateName, rawBody);
-            await SafeSendRequestAsync(request).ConfigureAwait(false);
+            return ExecuteRequestAsync(() => _requestFactory.CreatePutTemplateRequest(templateName, rawBody));
         }
 
         public override void IndexBulk(IEnumerable<InnerBulkOperation> bulk)
         {
-            ElasticRequest request;
-            try
-            {
-                request = _requestFactory.PrepareRequest(bulk);
-            }
-            catch (Exception ex)
-            {
-                ReportRequestError(ex);
-                return;
-            }
-
-            SafeSendRequest(request);
+            ExecuteRequest(() => _requestFactory.PrepareRequest(bulk));
         }
 
-        public override async Task IndexBulkAsync(IEnumerable<InnerBulkOperation> bulk)
+        public override Task IndexBulkAsync(IEnumerable<InnerBulkOperation> bulk)
         {
-            ElasticRequest request;
-            try
-            {
-                request = _requestFactory.PrepareRequest(bulk);
-            }
-            catch (Exception ex)
-            {
-                ReportRequestError(ex);
-                return;
-            }
-
-            await SafeSendRequestAsync(request).ConfigureAwait(false);
+            return ExecuteRequestAsync(() => _requestFactory.PrepareRequest(bulk));
         }
 
         private HttpRequestMessage CreateHttpRequestMessage(ElasticRequest request)
@@ -206,11 +183,62 @@ namespace log4stash
             }
         }
 
-        private void SafeSendRequest(ElasticRequest request)
+        private bool TryEnterRequest()
         {
-            Interlocked.Increment(ref _inFlight);
+            lock (_lifecycleLock)
+            {
+                if (_disposed)
+                {
+                    return false;
+                }
+
+                if (_inFlight == 0)
+                {
+                    _drained.Reset();
+                }
+
+                _inFlight++;
+                return true;
+            }
+        }
+
+        private void ExitRequest()
+        {
+            lock (_lifecycleLock)
+            {
+                _inFlight--;
+                if (_inFlight == 0)
+                {
+                    _drained.Set();
+                    if (_disposeWaitFinished)
+                    {
+                        _drained.Dispose();
+                    }
+                }
+            }
+        }
+
+        private void ExecuteRequest(Func<ElasticRequest> createRequest)
+        {
+            if (!TryEnterRequest())
+            {
+                ReportRequestError(new ObjectDisposedException(nameof(WebElasticClient)));
+                return;
+            }
+
             try
             {
+                ElasticRequest request;
+                try
+                {
+                    request = createRequest();
+                }
+                catch (Exception ex)
+                {
+                    ReportRequestError(ex);
+                    return;
+                }
+
                 ElasticResponse response;
                 try
                 {
@@ -233,15 +261,31 @@ namespace log4stash
             }
             finally
             {
-                Interlocked.Decrement(ref _inFlight);
+                ExitRequest();
             }
         }
 
-        private async Task SafeSendRequestAsync(ElasticRequest request)
+        private async Task ExecuteRequestAsync(Func<ElasticRequest> createRequest)
         {
-            Interlocked.Increment(ref _inFlight);
+            if (!TryEnterRequest())
+            {
+                ReportRequestError(new ObjectDisposedException(nameof(WebElasticClient)));
+                return;
+            }
+
             try
             {
+                ElasticRequest request;
+                try
+                {
+                    request = createRequest();
+                }
+                catch (Exception ex)
+                {
+                    ReportRequestError(ex);
+                    return;
+                }
+
                 ElasticResponse response;
                 try
                 {
@@ -264,7 +308,7 @@ namespace log4stash
             }
             finally
             {
-                Interlocked.Decrement(ref _inFlight);
+                ExitRequest();
             }
         }
 
@@ -275,13 +319,27 @@ namespace log4stash
 
         public override void Dispose()
         {
-            if (Interlocked.Exchange(ref _disposed, 1) != 0)
+            lock (_lifecycleLock)
             {
-                return;
+                if (_disposed)
+                {
+                    return;
+                }
+
+                _disposed = true;
             }
 
-            SpinWait.SpinUntil(() => Volatile.Read(ref _inFlight) == 0, 5000);
+            _drained.Wait(5000);
             _httpClient.Dispose();
+
+            lock (_lifecycleLock)
+            {
+                _disposeWaitFinished = true;
+                if (_inFlight == 0)
+                {
+                    _drained.Dispose();
+                }
+            }
         }
     }
 }

@@ -435,6 +435,49 @@ namespace log4stash.UnitTests
         }
 
         [Test]
+        public async Task DISPOSE_WAITS_FOR_IN_FLIGHT_PREPARE_REQUEST_BEFORE_DISPOSING_HTTP_CLIENT()
+        {
+            var prepareEntered = new ManualResetEventSlim(false);
+            var releasePrepare = new ManualResetEventSlim(false);
+            var handler = new StubHttpMessageHandler();
+            var requestFactory = Substitute.For<IRequestFactory>();
+            requestFactory.PrepareRequest(Arg.Any<IEnumerable<InnerBulkOperation>>()).Returns(_ =>
+            {
+                prepareEntered.Set();
+                releasePrepare.Wait(TimeSpan.FromSeconds(5));
+                return DefaultBulkRequest();
+            });
+
+            var client = new WebElasticClient(OneServer, 10000, false, false, _authenticator, handler,
+                requestFactory, _responseValidator, _eventWriter);
+
+            try
+            {
+                var sendTask = Task.Run(() => client.IndexBulkAsync(null));
+                prepareEntered.Wait(TimeSpan.FromSeconds(5)).Should().BeTrue();
+
+                var disposeTask = Task.Run(() => client.Dispose());
+                await Task.Delay(50);
+                disposeTask.IsCompleted.Should().BeFalse();
+                handler.IsDisposed.Should().BeFalse();
+
+                releasePrepare.Set();
+                await Task.WhenAll(sendTask, disposeTask);
+
+                handler.IsDisposed.Should().BeTrue();
+                handler.SendCount.Should().Be(1);
+                _responseValidator.Received(1).ValidateResponse(Arg.Is<ElasticResponse>(r => r.StatusCode == HttpStatusCode.OK));
+                _eventWriter.DidNotReceiveWithAnyArgs().Error(null, null, null);
+            }
+            finally
+            {
+                releasePrepare.Set();
+                prepareEntered.Dispose();
+                releasePrepare.Dispose();
+            }
+        }
+
+        [Test]
         public async Task POST_DISPOSE_SEND_DOES_NOT_THROW_AND_LOGS_ERROR()
         {
             var client = new WebElasticClient(OneServer, 10000, false, false, _authenticator,
