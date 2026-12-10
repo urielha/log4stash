@@ -20,17 +20,23 @@ Usage: $(basename "$0") <mode> [options]
 
 Modes:
   unit [--coverage] [--coverage-out <dir>]
-                                           Run unit tests in Docker (no Elasticsearch).
+                                           Run unit tests in Docker (no Elasticsearch;
+                                           excludes Stress category).
+  stress [--stable] [--coverage] [--coverage-out <dir>]
+                                           Run async stress tests in Docker (no Elasticsearch).
+                                           With --stable, excludes KnownBug and RaceProbe tests.
+                                           Set STRESS_MULTIPLIER=<N> to scale event volume.
   integration [es_version] [--coverage] [--coverage-out <dir>]
                                            Run integration tests against ES plain + secure
                                            (default es_version: ${DEFAULT_ES_VERSION}).
   all [--coverage] [--coverage-out <dir>]
-                                           Run unit tests, then integration tests against
-                                           ES ${ALL_ES_VERSIONS[0]} and ES ${ALL_ES_VERSIONS[1]}.
+                                           Run unit tests (excluding Stress), then integration
+                                           tests against ES ${ALL_ES_VERSIONS[0]} and ES ${ALL_ES_VERSIONS[1]}.
                                            With --coverage, merges Coverlet coverage across runs.
   pack                                     Pack NuGet (.nupkg + .snupkg) in Docker and verify contents.
 
 Options:
+  --stable                                 (stress mode) Exclude KnownBug and RaceProbe tests.
   --coverage                               Collect Coverlet coverage (json and cobertura).
   --coverage-out <dir>                     Write coverage files to <dir> (implies --coverage)
                                            and preserve <dir> after exit.
@@ -88,6 +94,10 @@ run_dotnet_test_in_container() {
     compose_run_args+=(-v "${COVERAGE_DIR}:/coverage")
   fi
 
+  if [[ -n "${STRESS_MULTIPLIER:-}" ]]; then
+    compose_run_args+=(-e "STRESS_MULTIPLIER=${STRESS_MULTIPLIER}")
+  fi
+
   ES_VERSION="${es_version}" ES_PASSWORD="${ES_PASSWORD}" \
     docker compose -f "${COMPOSE_FILE}" -p "${project}" "${compose_run_args[@]}" \
     test-runner /bin/bash -euo pipefail -c '
@@ -133,7 +143,32 @@ run_unit() {
     "${project}" \
     "${DEFAULT_ES_VERSION}" \
     "src/log4stash.UnitTests/log4stash.UnitTests.csproj" \
-    "" \
+    "--filter TestCategory!=Stress" \
+    "${coverage}" \
+    "0"
+
+  cleanup_project "${project}" "${DEFAULT_ES_VERSION}"
+  ACTIVE_PROJECT=""
+}
+
+run_stress() {
+  local coverage="$1"
+  local stable="$2"
+  local project="log4stash-test-stress"
+  ACTIVE_PROJECT="${project}"
+  ACTIVE_ES_VERSION="${DEFAULT_ES_VERSION}"
+
+  local filter="TestCategory=Stress"
+  if [[ "${stable}" == "1" ]]; then
+    filter="TestCategory=Stress&TestCategory!=KnownBug&TestCategory!=RaceProbe"
+  fi
+
+  echo "==> Running stress tests (stable=${stable}, coverage=${coverage}, multiplier=${STRESS_MULTIPLIER:-1})..."
+  run_dotnet_test_in_container \
+    "${project}" \
+    "${DEFAULT_ES_VERSION}" \
+    "src/log4stash.UnitTests/log4stash.UnitTests.csproj" \
+    "--filter ${filter} --logger console;verbosity=normal" \
     "${coverage}" \
     "0"
 
@@ -260,11 +295,20 @@ main() {
 
   local coverage="0"
   local coverage_out=""
+  local stable="0"
   local es_version="${DEFAULT_ES_VERSION}"
   local es_version_set="0"
 
   while [[ $# -gt 0 ]]; do
     case "$1" in
+      --stable)
+        if [[ "${mode}" != "stress" ]]; then
+          echo "Error: --stable is only supported with stress mode." >&2
+          usage
+          exit 1
+        fi
+        stable="1"
+        ;;
       --coverage)
         coverage="1"
         ;;
@@ -314,6 +358,9 @@ main() {
   case "${mode}" in
     unit)
       run_unit "${coverage}"
+      ;;
+    stress)
+      run_stress "${coverage}" "${stable}"
       ;;
     integration)
       run_integration "${es_version}" "${coverage}" "0"
