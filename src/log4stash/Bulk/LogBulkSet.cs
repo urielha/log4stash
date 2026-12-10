@@ -11,13 +11,14 @@ namespace log4stash.Bulk
 {
     public class LogBulkSet : ILogBulkSet
     {
+        private readonly object _syncRoot = new object();
         private List<InnerBulkOperation> _bulk = new List<InnerBulkOperation>();
 
         public int Count
         {
             get
             {
-                lock (_bulk)
+                lock (_syncRoot)
                 {
                     return _bulk.Count;
                 }
@@ -39,7 +40,7 @@ namespace log4stash.Bulk
                 IndexOperationParams = indexOperationParamValues
             };
 
-            lock (_bulk)
+            lock (_syncRoot)
             {
                 _bulk.Add(operation);
             }
@@ -47,11 +48,17 @@ namespace log4stash.Bulk
 
         public List<InnerBulkOperation> ResetBulk()
         {
-            var currentBulk = Interlocked.Exchange(ref _bulk, new List<InnerBulkOperation>());
-            return currentBulk;
+            lock (_syncRoot)
+            {
+                if (_bulk.Count == 0)
+                {
+                    return new List<InnerBulkOperation>(0);
+                }
+
+                var currentBulk = _bulk;
+                _bulk = new List<InnerBulkOperation>();
+                return currentBulk;
+            }
         }
-
-
-
     }
 }
