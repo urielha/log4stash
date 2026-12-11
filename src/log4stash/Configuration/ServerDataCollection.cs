@@ -25,8 +25,13 @@ namespace log4stash.Configuration
 
         public IServerData GetRandomServerData()
         {
+            if (_serverDatas.Count == 0)
+            {
+                throw new InvalidOperationException("No Elasticsearch servers are configured.");
+            }
+
             var now = DateTime.Now.Ticks;
-            var index = (int) (now %_serverDatas.Count);
+            var index = (int) (now % _serverDatas.Count);
             return _serverDatas[index];
         }
 

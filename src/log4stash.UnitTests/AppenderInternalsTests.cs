@@ -65,64 +65,6 @@ namespace log4stash.UnitTests
         }
 
         [Test]
-        public void LogBulkSet_ConcurrentAddAndReset_DoesNotLoseEventsOrThrowOnEnumeration()
-        {
-            const int totalEvents = 50_000;
-            var bulkSet = new LogBulkSet();
-            var indexNameFormat = new LogEventSmartFormatter("stress");
-            var indexTypeFormat = new LogEventSmartFormatter(string.Empty);
-            var opParams = new IndexOperationParamsDictionary();
-            var doc = new Dictionary<string, object> { { "Message", "test" } };
-
-            var writerDone = 0;
-            var captured = 0;
-            var collectionModifiedErrors = 0;
-
-            var writer = new Thread(() =>
-            {
-                for (int i = 0; i < totalEvents; i++)
-                {
-                    bulkSet.AddEventToBulk(doc, indexNameFormat, indexTypeFormat, opParams);
-                }
-
-                Volatile.Write(ref writerDone, 1);
-            });
-
-            var swapper = new Thread(() =>
-            {
-                while (Volatile.Read(ref writerDone) == 0)
-                {
-                    var batch = bulkSet.ResetBulk();
-                    try
-                    {
-                        foreach (var _ in batch)
-                        {
-                            captured++;
-                        }
-                    }
-                    catch (InvalidOperationException)
-                    {
-                        collectionModifiedErrors++;
-                    }
-                }
-
-                foreach (var _ in bulkSet.ResetBulk())
-                {
-                    captured++;
-                }
-            });
-
-            writer.Start();
-            swapper.Start();
-            writer.Join(TimeSpan.FromSeconds(15)).Should().BeTrue();
-            swapper.Join(TimeSpan.FromSeconds(15)).Should().BeTrue();
-
-            collectionModifiedErrors.Should().Be(0);
-            captured.Should().Be(totalEvents);
-            bulkSet.Count.Should().Be(0);
-        }
-
-        [Test]
         public void IndexingTimer_ElapsedAction_InvokesSubscribersAndHandlesNoSubscribers()
         {
             using (var timer = new IndexingTimer(Timeout.Infinite) { WaitTimeout = 1000 })

@@ -1,3 +1,4 @@
+using System;
 using System.Collections;
 using System.Collections.Generic;
 using FluentAssertions;
@@ -59,6 +60,16 @@ namespace log4stash.UnitTests
             var selected = collection.GetRandomServerData();
 
             collection.Should().Contain(selected);
+        }
+
+        [Test]
+        public void GetRandomServerData_EmptyCollection_ThrowsInvalidOperationException()
+        {
+            var collection = new ServerDataCollection();
+
+            Action act = () => collection.GetRandomServerData();
+
+            act.Should().Throw<InvalidOperationException>();
         }
 
         [Test]

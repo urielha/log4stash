@@ -126,8 +126,18 @@ namespace log4stash
             ServerDataCollection serversSnapshot;
             lock (_configLock)
             {
+                if (Servers == null)
+                {
+                    Servers = new ServerDataCollection();
+                }
+
                 AddOptionalServer();
                 serversSnapshot = CreateServersSnapshot();
+            }
+
+            if (serversSnapshot.Count == 0)
+            {
+                _eventWriter.Warn(GetType(), "No Elasticsearch servers are configured.");
             }
 
             var newClient = _elasticClientFactory.CreateClient(serversSnapshot, ElasticSearchTimeout, Ssl, AllowSelfSignedServerCert, _eventWriter, AuthenticationMethod);
@@ -196,12 +206,9 @@ namespace log4stash
         private ServerDataCollection CreateServersSnapshot()
         {
             var snapshot = new ServerDataCollection();
-            if (Servers != null)
+            foreach (var server in Servers)
             {
-                foreach (var server in Servers)
-                {
-                    snapshot.Add(server);
-                }
+                snapshot.Add(server);
             }
 
             return snapshot;

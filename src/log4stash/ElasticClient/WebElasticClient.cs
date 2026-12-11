@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 #if NET
 using System.IO;
 #endif
@@ -21,16 +22,15 @@ namespace log4stash
     public class WebElasticClient : AbstractWebElasticClient
     {
         internal const string JsonContentType = "application/json";
+        private const int DisposeDrainTimeoutMs = 5000;
 
         private readonly HttpClient _httpClient;
         private readonly IRequestFactory _requestFactory;
         private readonly IResponseValidator _responseValidator;
         private readonly IExternalEventWriter _eventWriter;
         private readonly object _lifecycleLock = new object();
-        private readonly ManualResetEventSlim _drained = new ManualResetEventSlim(true);
         private int _inFlight;
         private bool _disposed;
-        private bool _disposeWaitFinished;
 
         internal TimeSpan HttpTimeout => _httpClient.Timeout;
 
@@ -192,11 +192,6 @@ namespace log4stash
                     return false;
                 }
 
-                if (_inFlight == 0)
-                {
-                    _drained.Reset();
-                }
-
                 _inFlight++;
                 return true;
             }
@@ -207,14 +202,37 @@ namespace log4stash
             lock (_lifecycleLock)
             {
                 _inFlight--;
-                if (_inFlight == 0)
+                if (_inFlight == 0 && _disposed)
                 {
-                    _drained.Set();
-                    if (_disposeWaitFinished)
-                    {
-                        _drained.Dispose();
-                    }
+                    Monitor.PulseAll(_lifecycleLock);
                 }
+            }
+        }
+
+        private bool TryCreateRequest(Func<ElasticRequest> createRequest, out ElasticRequest request)
+        {
+            try
+            {
+                request = createRequest();
+                return true;
+            }
+            catch (Exception ex)
+            {
+                ReportRequestError(ex);
+                request = null;
+                return false;
+            }
+        }
+
+        private void SafeValidateResponse(ElasticResponse response)
+        {
+            try
+            {
+                _responseValidator.ValidateResponse(response);
+            }
+            catch (Exception ex)
+            {
+                _eventWriter.Error(GetType(), "Got error while reading response from ElasticSearch", ex);
             }
         }
 
@@ -228,14 +246,8 @@ namespace log4stash
 
             try
             {
-                ElasticRequest request;
-                try
+                if (!TryCreateRequest(createRequest, out var request))
                 {
-                    request = createRequest();
-                }
-                catch (Exception ex)
-                {
-                    ReportRequestError(ex);
                     return;
                 }
 
@@ -250,14 +262,7 @@ namespace log4stash
                     return;
                 }
 
-                try
-                {
-                    _responseValidator.ValidateResponse(response);
-                }
-                catch (Exception ex)
-                {
-                    _eventWriter.Error(GetType(), "Got error while reading response from ElasticSearch", ex);
-                }
+                SafeValidateResponse(response);
             }
             finally
             {
@@ -275,14 +280,8 @@ namespace log4stash
 
             try
             {
-                ElasticRequest request;
-                try
+                if (!TryCreateRequest(createRequest, out var request))
                 {
-                    request = createRequest();
-                }
-                catch (Exception ex)
-                {
-                    ReportRequestError(ex);
                     return;
                 }
 
@@ -297,14 +296,7 @@ namespace log4stash
                     return;
                 }
 
-                try
-                {
-                    _responseValidator.ValidateResponse(response);
-                }
-                catch (Exception ex)
-                {
-                    _eventWriter.Error(GetType(), "Got error while reading response from ElasticSearch", ex);
-                }
+                SafeValidateResponse(response);
             }
             finally
             {
@@ -327,19 +319,23 @@ namespace log4stash
                 }
 
                 _disposed = true;
-            }
-
-            _drained.Wait(5000);
-            _httpClient.Dispose();
-
-            lock (_lifecycleLock)
-            {
-                _disposeWaitFinished = true;
-                if (_inFlight == 0)
+                if (_inFlight > 0)
                 {
-                    _drained.Dispose();
+                    var sw = Stopwatch.StartNew();
+                    while (_inFlight > 0)
+                    {
+                        var remaining = DisposeDrainTimeoutMs - sw.ElapsedMilliseconds;
+                        if (remaining <= 0)
+                        {
+                            break;
+                        }
+
+                        Monitor.Wait(_lifecycleLock, (int)remaining);
+                    }
                 }
             }
+
+            _httpClient.Dispose();
         }
     }
 }

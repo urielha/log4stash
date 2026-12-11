@@ -605,6 +605,39 @@ namespace log4stash.UnitTests
         }
 
         [Test]
+        public void ACTIVATE_OPTIONS_WITH_NULL_SERVERS_INITIALIZES_COLLECTION_AND_ADDS_OPTIONAL_SERVER()
+        {
+            var appender = new ElasticSearchAppender(_elasticClientFactory, "index", "type", _timer,
+                _tolerateCallsFactory,
+                _bulk, _logEventConverterFactory, _elasticFilters, _fileAccessor, _eventWriter)
+            {
+                Servers = null,
+                Server = "localhost",
+                Port = 9200
+            };
+
+            Action act = () => appender.ActivateOptions();
+
+            act.Should().NotThrow();
+            appender.Servers.Should().NotBeNull();
+            appender.Servers.Should().HaveCount(1);
+            appender.Servers[0].Address.Should().Be("localhost");
+            appender.Servers[0].Port.Should().Be(9200);
+        }
+
+        [Test]
+        public void ACTIVATE_OPTIONS_WITH_NO_SERVERS_LOGS_WARNING()
+        {
+            var appender = new ElasticSearchAppender(_elasticClientFactory, "index", "type", _timer,
+                _tolerateCallsFactory,
+                _bulk, _logEventConverterFactory, _elasticFilters, _fileAccessor, _eventWriter);
+
+            appender.ActivateOptions();
+
+            _eventWriter.Received(1).Warn(typeof(ElasticSearchAppender), Arg.Any<string>());
+        }
+
+        [Test]
         public void ACTIVATE_OPTIONS_DEDUPLICATES_NULL_AND_EMPTY_PATH()
         {
             var appender = new ElasticSearchAppender(_elasticClientFactory, "index", "type", _timer,
