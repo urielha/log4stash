@@ -6,7 +6,7 @@ log4stash
 [![NuGet Downloads][NuGetDownloadsImg]][nuget]
 [![License][LicenseImg]][license]
 
-log4stash is a [log4net](https://logging.apache.org/log4net/) appender to log messages to the [ElasticSearch](https://www.elastic.co/elasticsearch) document database. ElasticSearch offers robust full-text search engine and analyzation so that errors and messages can be indexed quickly and searched easily.
+log4stash is a [log4net](https://logging.apache.org/log4net/) appender to log messages to the [Elasticsearch](https://www.elastic.co/elasticsearch) document database. Elasticsearch offers a robust full-text search and analytics engine, so errors and messages can be indexed quickly and searched easily.
 
 log4stash provides a few logging filters similar to the filters on [logstash](https://www.elastic.co/logstash).
 
@@ -18,11 +18,11 @@ log4stash uses `System.Net.Http.HttpClient` and depends on `log4net` and `Newton
 
 ### Features:
 * Supports .NET 10, .NET Framework 4.7.2+, and .NET Standard 2.0
-* Easy installation and setup via [Nuget](https://nuget.org/packages/log4stash/)
+* Easy installation and setup via [NuGet](https://www.nuget.org/packages/log4stash)
 * Multiple Elasticsearch nodes - requests are spread across the configured servers (see [Multiple servers][multiple-servers]).
-* Ability to analyze the log event before sending it to ElasticSearch using built-in filters and custom filters similar to [logstash](http://logstash.net/docs/1.4.2/).
+* Ability to analyze the log event before sending it to Elasticsearch using built-in and custom filters, similar to [logstash filters](https://www.elastic.co/guide/en/logstash/current/filter-plugins.html).
 
-### Breaking Changes:
+### Breaking changes:
 Navigate to breaking changes page [here](https://github.com/urielha/log4stash/blob/master/docs/breaking.md). See also [Version notes](https://github.com/urielha/log4stash/blob/master/docs/version_notes.md) page.
 
 ### Filters:
@@ -39,15 +39,12 @@ Navigate to breaking changes page [here](https://github.com/urielha/log4stash/bl
 Some filter values support [smart formatting][smart-formatting] (`%{FieldName}`).
 
 #### Custom filter:
-To add your own filters you just need to implement the interface IElasticAppenderFilter on your assembly and configure it on the log4net configuration file.
-
-<!-- ### Usage:
-Please see the [DOCUMENTATION](https://github.com/urielha/log4stash/wiki/0-Documentation) Wiki page to begin logging errors to ElasticSearch! -->
+To add your own filter, implement the `IElasticAppenderFilter` interface in your assembly and add it to the log4net configuration with `<Filter type="...">` (see [docs/Configuration.md][docs-configuration]).
 
 ### Issues:
 I do my best to reply to issues or questions ASAP. Please use the [ISSUES](https://github.com/urielha/log4stash/issues) page to submit questions or errors.
 
-### Configuration Examples:
+### Configuration examples:
 
 Almost all the parameters are optional. For defaults and the full list of options see [docs/Configuration.md][docs-configuration].
 
@@ -91,7 +88,7 @@ See [docs/Configuration.md][docs-configuration] for an example with all the opti
 Filters run in the order they appear in the configuration.
 
 ### Templates:
-To get to know the [ElasticSearch templates](https://www.elastic.co/guide/en/elasticsearch/reference/current/indices-templates.html) follow the link.
+To get to know [Elasticsearch index templates](https://www.elastic.co/guide/en/elasticsearch/reference/current/index-templates.html) follow the link.
 
 To configure composable index templates (`/_index_template/<name>`), enable `<UseIndexTemplate>true</UseIndexTemplate>` in the `<Template>` element:
 
@@ -109,20 +106,20 @@ When `<UseIndexTemplate>true</UseIndexTemplate>` is enabled, the template JSON f
 
 Legacy sample templates can be found in [log-index-spec.json](https://github.com/urielha/log4stash/blob/master/scripts/log-index-spec.json) and, with dynamic mappings, in [template.json](https://github.com/urielha/log4stash/blob/master/src/log4stash.IntegrationTests/template.json).
 
-You can follow the link to read more about [dynamic mappings](https://www.elastic.co/guide/en/elasticsearch/reference/current/default-mapping.html).
+You can follow the link to read more about [dynamic mappings](https://www.elastic.co/guide/en/elasticsearch/reference/current/dynamic-mapping.html).
 
 ### License:
 [MIT License](https://github.com/urielha/log4stash/blob/master/LICENSE)
 
 ### Thanks:
 
-Thanks to [@eran-gil](https://github.com/eran-gil) for helping me updating this package to support newer versions of ES, creating continous deployment and fixing issues.
+Thanks to [@eran-gil](https://github.com/eran-gil) for helping me update this package to support newer versions of Elasticsearch, creating continuous deployment and fixing issues.
 
 Thanks to [@jptoto](https://github.com/jptoto) for the idea and the first working ElasticAppender.
 Many thanks to [@mpdreamz](https://github.com/Mpdreamz) and the team for their great work on the NEST library!
-The inspiration to the filters and style had taken from [elasticsearch/logstash](https://github.com/elasticsearch/logstash) project.
+The inspiration for the filters and style was taken from the [elastic/logstash](https://github.com/elastic/logstash) project.
 
-### Running Tests:
+### Running tests:
 
 Unit tests and the Elasticsearch 8 / 9 integration test matrix can be run via Docker Compose using [`scripts/run-tests.sh`](https://github.com/urielha/log4stash/blob/master/scripts/run-tests.sh), with no local .NET SDK required:
 
@@ -140,10 +137,8 @@ Unit tests and the Elasticsearch 8 / 9 integration test matrix can be run via Do
 ./scripts/run-tests.sh pack
 ```
 
-### Build status:
-
 CI runs on GitHub Actions ([.github/workflows/ci.yml](https://github.com/urielha/log4stash/blob/master/.github/workflows/ci.yml)), running unit tests, NuGet packaging verification, and integration tests against Elasticsearch 8 (`8.19.26`) and 9 (`9.5.7`).
-Historically, CI ran on Azure DevOps against ElasticSearch 5, 6, and 7; support for lower ElasticSearch versions is no longer maintained.
+Historically, CI ran on Azure DevOps against Elasticsearch 5, 6, and 7; support for lower Elasticsearch versions is no longer maintained.
 
 [GitHubActionsImg]:https://github.com/urielha/log4stash/actions/workflows/ci.yml/badge.svg?branch=master
 
@@ -156,7 +151,6 @@ Historically, CI ran on Azure DevOps against ElasticSearch 5, 6, and 7; support 
 
 [docs-configuration]:https://github.com/urielha/log4stash/blob/master/docs/Configuration.md
 [smart-formatting]:https://github.com/urielha/log4stash/blob/master/docs/SmartFormatting.md
-[filters-section]:https://github.com/urielha/log4stash#filters
 [multiple-servers]:https://github.com/urielha/log4stash#multiple-servers
 
 [docs-filters-add]:https://github.com/urielha/log4stash/blob/master/docs/Filters/Add.md
@@ -169,6 +163,3 @@ Historically, CI ran on Azure DevOps against ElasticSearch 5, 6, and 7; support 
 [docs-filters-convert]:https://github.com/urielha/log4stash/blob/master/docs/Filters/Convert.md
 [docs-filters-convert-to-array]:https://github.com/urielha/log4stash/blob/master/docs/Filters/Convert.md#converttoarray
 
-[erangil2]:https://github.com/erangil2
-[ignasv]:https://github.com/ignasv
-[mfpalladino]:https://github.com/mfpalladino

@@ -17,7 +17,7 @@ For multiple Elasticsearch nodes see [Multiple servers](https://github.com/uriel
 	<Path>/es5</Path>
 	<!-- The time zone for the formatter is based on the character before the index. '+' = local time, '~' = utc time -->
 	<IndexName>log_test_%{+yyyy-MM-dd}</IndexName>
-	<!-- type support was removed in ElasticSearch 7, so if not defined in configuration there won't be a type in the request -->
+	<!-- type support was removed in Elasticsearch 7, so if not defined in configuration there won't be a type in the request -->
 	<IndexType>LogEvent</IndexType>
 	<BulkSize>2000</BulkSize>
 	<BulkIdleTimeout>10000</BulkIdleTimeout>
@@ -35,7 +35,7 @@ For multiple Elasticsearch nodes see [Multiple servers](https://github.com/uriel
 	<Ssl>False</Ssl>
 	<AllowSelfSignedServerCert>False</AllowSelfSignedServerCert>
 
-	<!--You can add parameters to the request to control the parameters sent to ElasticSearch.
+	<!--You can add parameters to the request to control the parameters sent to Elasticsearch.
     for example, as you can see here, you can add a custom id source to the appender.
     The Key is the key to be added to the request, and the value is the parameter's name in the log event properties.-->
 	<IndexOperationParams>
@@ -67,7 +67,7 @@ For multiple Elasticsearch nodes see [Multiple servers](https://github.com/uriel
 			<Username>Username</Username>
 			<Password>Password</Password>
 		</Basic>
-		<!--For AWS ElasticSearch service-->
+		<!--For AWS (SigV4) authentication-->
 		<Aws>
 			<Aws4SignerSecretKey>Secret</Aws4SignerSecretKey>
 			<Aws4SignerAccessKey>AccessKey</Aws4SignerAccessKey>
@@ -83,7 +83,7 @@ For multiple Elasticsearch nodes see [Multiple servers](https://github.com/uriel
 		</ApiKey>
 	</AuthenticationMethod>
 
-	<!-- all filters goes in ElasticFilters tag -->
+	<!-- all filters go in the ElasticFilters tag -->
 	<ElasticFilters>
 		<Add>
 			<Key>@type</Key>

@@ -6,7 +6,7 @@ Some filters supports "smart formatting".
 Smart formatting is a feature similar to logstash in which you can put the content of another tag inside the key/value of new one.
 
 ### Using:
-Lets say you have a tag named `Tag1` with the vlaue `Val1`<br/>
+Let's say you have a tag named `Tag1` with the value `Val1`<br/>
 And you want to add new tag: `Tag1_ex` with the value: `Tag1 value is: '<tag1 value>'`.
 
 By using the `Add` filter which supports smart formatting you can do:

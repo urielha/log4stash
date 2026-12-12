@@ -27,7 +27,7 @@ The new tag name.<br/>
 You can use [smart formatting][smart-formatting] here.
 
 #### Overwrite
-Whether to overite or append if this new tag name already exists.
+Whether to overwrite or append if this new tag name already exists.
 
 See Add Filter [Overwrite Property](https://github.com/urielha/log4stash/blob/master/docs/Filters/Add.md#overwrite) for more info.
 
