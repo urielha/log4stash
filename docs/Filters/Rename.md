@@ -7,13 +7,13 @@ Configuration example:
 
 ```xml
 <ElasticFilters>
-    <Add>
+    <Rename>
         <Key>TagName</Key>
         <RenameTo>TagValue</RenameTo>
         
         <!-- optional -->
         <Overwrite>True</Overwrite>
-    </Add>
+    </Rename>
 </ElasticFilters>
 ```
 ### Properties:
