@@ -116,7 +116,6 @@ You can follow the link to read more about [dynamic mappings](https://www.elasti
 Thanks to [@eran-gil](https://github.com/eran-gil) for helping me update this package to support newer versions of Elasticsearch, creating continuous deployment and fixing issues.
 
 Thanks to [@jptoto](https://github.com/jptoto) for the idea and the first working ElasticAppender.
-Many thanks to [@mpdreamz](https://github.com/Mpdreamz) and the team for their great work on the NEST library!
 The inspiration for the filters and style was taken from the [elastic/logstash](https://github.com/elastic/logstash) project.
 
 ### Running tests:
