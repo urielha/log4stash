@@ -13,11 +13,11 @@
 
   <PropertyGroup>
     <PackageId>log4stash</PackageId>
-    <VersionPrefix>4.0.0</VersionPrefix>
+    <VersionPrefix>4.0.1</VersionPrefix>
     <Authors>urielha</Authors>
     <Title>log4stash - Elasticsearch log4net appender</Title>
-    <Description>log4stash is a log4net appender for easy logging of exceptions and messages to Elasticsearch indices. You can configure filters to analyze log events before they are sent to Elasticsearch similar to the filters on logstash.</Description>
-    <PackageTags>log;logging;exception;elasticsearch;log4net;appender;logstash;filters</PackageTags>
+    <Description>log4stash is a log4net appender for logging messages and exceptions to Elasticsearch (including Elasticsearch 8 &amp; 9) on .NET 10, .NET Standard 2.0, and .NET Framework 4.7.2+. Supports bulk async indexing, multiple nodes, composable index templates, Basic/API Key/AWS auth, and Logstash-style filters.</Description>
+    <PackageTags>log;logging;structured-logging;exception;elasticsearch;elastic;elk;log4net;appender;logstash;filters;grok;dotnet;net10</PackageTags>
     <Copyright>Copyright 2026</Copyright>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageProjectUrl>https://github.com/urielha/log4stash</PackageProjectUrl>
